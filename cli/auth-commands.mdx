@@ -1,0 +1,254 @@
+---
+title: Authentication Commands
+description: Manage Happy authentication and machine registration
+---
+
+# Authentication Commands
+
+Manage your Happy authentication credentials and machine registration.
+
+## happy auth
+
+Authentication management for Happy CLI.
+
+```bash
+happy auth <subcommand> [options]
+```
+
+---
+
+## happy auth login
+
+Authenticate with Happy and register your machine.
+
+```bash
+happy auth login [options]
+```
+
+**Behavior:**
+1. Checks for existing credentials
+2. If authenticated, displays current status
+3. If not authenticated or `--force` is used:
+   - Displays QR code for authentication via mobile/web
+   - Receives encrypted credentials from mobile/web device
+   - Registers machine with Happy server
+   - Saves credentials locally
+
+### Options
+
+<ParamField path="--force, -f" type="flag">
+  Force re-authentication even if already logged in. This will:
+  - Clear existing credentials
+  - Clear machine ID
+  - Stop daemon if running
+  - Prompt for re-authentication
+  - Re-register machine
+</ParamField>
+
+### Examples
+
+```bash
+# Login for the first time
+happy auth login
+
+# Force re-authentication
+happy auth login --force
+happy auth login -f
+```
+
+### What Happens During Login
+
+1. **QR Code Display**: A QR code is shown in your terminal
+2. **Scan QR Code**: Use the Happy mobile app or web interface to scan
+3. **Derive Machine Key**: Your device derives a per-machine encryption key from your master secret
+4. **Receive Credentials**: CLI receives encrypted authentication token
+5. **Machine Registration**: CLI registers with Happy server using the token
+6. **Local Storage**: Credentials saved to `~/.happy/access.key` (or `$HAPPY_HOME_DIR/access.key`)
+
+### Security Notes
+
+<Warning>
+  Your master secret **never leaves** your mobile/web device. Each CLI machine receives only a **derived key** for per-machine encryption. This means:
+  - Backup codes cannot be displayed from the CLI
+  - Each machine has independent credentials
+  - Revoking a machine doesn't affect others
+  - Lost machine doesn't compromise your master secret
+</Warning>
+
+---
+
+## happy auth logout
+
+Remove authentication credentials and machine data.
+
+```bash
+happy auth logout
+```
+
+**Behavior:**
+1. Confirms logout action with user
+2. Stops daemon if running
+3. Removes entire Happy home directory (credentials, settings, logs)
+4. Requires re-authentication to use Happy again
+
+### Examples
+
+```bash
+happy auth logout
+```
+
+**Interactive prompt:**
+```
+This will log you out of Happy
+⚠️  You will need to re-authenticate to use Happy again
+Are you sure you want to log out? (y/N):
+```
+
+<Warning>
+  This removes all local Happy data including:
+  - Authentication credentials (`access.key`)
+  - Machine ID and settings (`settings.json`)
+  - All log files
+  - Daemon state
+  
+  This action cannot be undone. You will need to run `happy auth login` again.
+</Warning>
+
+---
+
+## happy auth status
+
+Show current authentication and machine status.
+
+```bash
+happy auth status
+```
+
+**Displays:**
+- Authentication status (authenticated or not)
+- Token preview (first 30 characters for security)
+- Machine registration status
+- Machine ID
+- Hostname
+- Data directory location
+- Daemon status (running or not)
+
+### Examples
+
+```bash
+happy auth status
+```
+
+**Sample output when authenticated:**
+```
+Authentication Status
+
+✓ Authenticated
+  Token: eyJhbGciOiJIUzI1NiIsInR5cCI6...
+✓ Machine registered
+  Machine ID: machine-uuid-abc123
+  Host: MacBook-Pro.local
+
+  Data directory: /Users/john/.happy
+
+✓ Daemon running
+```
+
+**Sample output when not authenticated:**
+```
+Authentication Status
+
+✗ Not authenticated
+  Run "happy auth login" to authenticate
+```
+
+**Sample output with missing machine ID:**
+```
+Authentication Status
+
+✓ Authenticated
+  Token: eyJhbGciOiJIUzI1NiIsInR5cCI6...
+⚠️  Machine not registered
+  Run "happy auth login --force" to fix this
+```
+
+---
+
+## happy auth help
+
+Show authentication command help.
+
+```bash
+happy auth help
+happy auth --help
+happy auth -h
+happy auth
+```
+
+All forms display the authentication command help text.
+
+---
+
+## Credential Storage
+
+### File Locations
+
+Credentials and settings are stored in the Happy home directory:
+
+<ParamField path="~/.happy/access.key" type="file">
+  Authentication token and credentials (encrypted)
+  
+  File permissions should be restrictive (0600)
+</ParamField>
+
+<ParamField path="~/.happy/settings.json" type="file">
+  Machine ID, sandbox configuration, and other settings
+</ParamField>
+
+<ParamField path="~/.happy/logs/" type="directory">
+  Session and daemon log files
+</ParamField>
+
+<ParamField path="~/.happy/daemon.state.json" type="file">
+  Daemon process state (PID, port, version)
+</ParamField>
+
+### Custom Data Directory
+
+Use `HAPPY_HOME_DIR` environment variable to change the data location:
+
+```bash
+export HAPPY_HOME_DIR=~/my-custom-happy-dir
+happy auth login
+```
+
+Supports `~` expansion for home directory.
+
+---
+
+## Deprecated Commands
+
+### happy logout
+
+The `happy logout` command is deprecated. Use `happy auth logout` instead.
+
+```bash
+# Deprecated (still works with warning)
+happy logout
+
+# Recommended
+happy auth logout
+```
+
+Running `happy logout` will display:
+```
+Note: "happy logout" is deprecated. Use "happy auth logout" instead.
+```
+
+---
+
+## Related Commands
+
+- [Connect Commands](/cli/connect-commands) - Configure AI vendor API keys after authentication
+- [Daemon Commands](/cli/daemon-commands) - Manage background service
+- [Main Commands](/cli/main-commands) - Start coding sessions after authentication

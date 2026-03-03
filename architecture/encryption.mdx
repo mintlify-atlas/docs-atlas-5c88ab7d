@@ -1,0 +1,757 @@
+---
+title: Encryption Implementation
+description: End-to-end encryption, data encoding, and cryptographic protocols
+---
+
+Happy Coder implements end-to-end encryption to keep user content confidential. The server stores only opaque encrypted blobs and cannot read session data, messages, or artifacts.
+
+## Overview
+
+```mermaid
+graph TB
+    subgraph "Client (CLI/Mobile)"
+        Plain[Plaintext Data]
+        ClientEnc[Client Encryption]
+        B64[Base64 Encoded]
+    end
+
+    subgraph "Transport"
+        Wire[HTTP / WebSocket]
+    end
+
+    subgraph "Server"
+        Store[(Postgres)]
+        ServerEnc[Server Encryption]
+        Tokens[Service Tokens]
+    end
+
+    Plain --> ClientEnc --> B64 --> Wire --> Store
+    Tokens --> ServerEnc --> Store
+
+    style Plain fill:#e8f5e9
+    style B64 fill:#fff3e0
+    style Store fill:#e3f2fd
+```
+
+## Design Goals
+
+- **Server-blindness**: Server never sees plaintext user content
+- **Stable binary layouts**: Clients can interoperate across versions
+- **Simple encoding**: Consistent base64 encoding on the wire
+- **Explicit versioning**: Encryption format versioning for future upgrades
+
+## Encryption Variants
+
+```mermaid
+graph LR
+    subgraph "Variant Selection"
+        Check{Has dataKey?}
+        Check --> |No| Legacy[Legacy NaCl]
+        Check --> |Yes| DataKey[DataKey AES-GCM]
+    end
+
+    subgraph "Legacy"
+        L1[XSalsa20-Poly1305]
+        L2[32-byte shared secret]
+    end
+
+    subgraph "DataKey"
+        D1[AES-256-GCM]
+        D2[Per-session/machine key]
+    end
+
+    Legacy --> L1 & L2
+    DataKey --> D1 & D2
+```
+
+Clients use one of two encryption variants:
+
+### 1. Legacy (NaCl secretbox)
+
+Used when client only has a shared secret key.
+
+**Algorithm**: `tweetnacl.secretbox` (XSalsa20-Poly1305)
+- **Nonce length**: 24 bytes
+- **Key length**: 32 bytes
+
+**Binary layout**:
+```
+[ nonce (24) | ciphertext+auth (secretbox output) ]
+```
+
+```mermaid
+packet-beta
+  0-23: "nonce (24 bytes)"
+  24-55: "ciphertext + auth tag"
+```
+
+<CodeGroup>
+```typescript Encryption
+// packages/happy-cli/src/api/encryption.ts
+
+function encryptLegacy(plaintext: string, key: Uint8Array): string {
+  const nonce = randomBytes(24)
+  const message = new TextEncoder().encode(plaintext)
+  const box = secretbox(message, nonce, key)
+  
+  const result = new Uint8Array(nonce.length + box.length)
+  result.set(nonce)
+  result.set(box, nonce.length)
+  
+  return base64.encode(result)
+}
+```
+
+```typescript Decryption
+function decryptLegacy(encrypted: string, key: Uint8Array): string {
+  const bytes = base64.decode(encrypted)
+  const nonce = bytes.slice(0, 24)
+  const box = bytes.slice(24)
+  
+  const plaintext = secretbox.open(box, nonce, key)
+  if (!plaintext) throw new Error('Decryption failed')
+  
+  return new TextDecoder().decode(plaintext)
+}
+```
+</CodeGroup>
+
+### 2. DataKey (AES-256-GCM)
+
+Used when client supports per-session/per-machine data keys.
+
+**Algorithm**: AES-256-GCM
+- **Nonce length**: 12 bytes
+- **Auth tag**: 16 bytes
+- **Key length**: 32 bytes
+
+**Binary layout**:
+```
+[ version (1) | nonce (12) | ciphertext (...) | authTag (16) ]
+```
+
+```mermaid
+packet-beta
+  0-0: "ver"
+  1-12: "nonce (12 bytes)"
+  13-44: "ciphertext (...)"
+  45-60: "authTag (16 bytes)"
+```
+
+- `version` is currently `0`
+
+<CodeGroup>
+```typescript Encryption
+import { createCipheriv, randomBytes } from 'crypto'
+
+function encryptDataKey(
+  plaintext: string, 
+  dataKey: Uint8Array
+): string {
+  const version = Buffer.from([0])
+  const nonce = randomBytes(12)
+  
+  const cipher = createCipheriv('aes-256-gcm', dataKey, nonce)
+  const encrypted = Buffer.concat([
+    cipher.update(plaintext, 'utf8'),
+    cipher.final()
+  ])
+  const authTag = cipher.getAuthTag()
+  
+  const result = Buffer.concat([version, nonce, encrypted, authTag])
+  return result.toString('base64')
+}
+```
+
+```typescript Decryption
+import { createDecipheriv } from 'crypto'
+
+function decryptDataKey(
+  encrypted: string,
+  dataKey: Uint8Array
+): string {
+  const bytes = Buffer.from(encrypted, 'base64')
+  
+  const version = bytes[0]
+  if (version !== 0) throw new Error('Unsupported version')
+  
+  const nonce = bytes.slice(1, 13)
+  const authTag = bytes.slice(-16)
+  const ciphertext = bytes.slice(13, -16)
+  
+  const decipher = createDecipheriv('aes-256-gcm', dataKey, nonce)
+  decipher.setAuthTag(authTag)
+  
+  return decipher.update(ciphertext, undefined, 'utf8') + 
+         decipher.final('utf8')
+}
+```
+</CodeGroup>
+
+## Data Encryption Key (DataKey Variant)
+
+```mermaid
+flowchart LR
+    subgraph "Key Wrapping"
+        DEK[Data Encryption Key]
+        Eph[Ephemeral Keypair]
+        Box[tweetnacl.box]
+        Bundle[Key Bundle]
+    end
+
+    DEK --> Box
+    Eph --> Box
+    Box --> Bundle
+
+    subgraph "Content Encryption"
+        Plain[Plaintext]
+        AES[AES-256-GCM]
+        Cipher[Ciphertext]
+    end
+
+    DEK --> AES
+    Plain --> AES --> Cipher
+```
+
+When `dataKey` is used, the actual content key is encrypted for storage/transport.
+
+**Algorithm**: `tweetnacl.box` with ephemeral keypair
+- **Ephemeral public key**: 32 bytes
+- **Nonce**: 24 bytes
+
+**Binary layout**:
+```
+[ ephPublicKey (32) | nonce (24) | ciphertext (...) ]
+```
+
+```mermaid
+packet-beta
+  0-31: "ephPublicKey (32 bytes)"
+  32-55: "nonce (24 bytes)"
+  56-87: "ciphertext (...)"
+```
+
+This blob is wrapped with version byte:
+```
+[ version (1 = 0) | boxBundle (...) ]
+```
+
+Base64-encoded and placed in fields like `dataEncryptionKey` for sessions/machines/artifacts.
+
+<CodeGroup>
+```typescript Key Wrapping
+import { box, randomBytes } from 'tweetnacl'
+
+function wrapDataKey(
+  dataKey: Uint8Array,
+  recipientPublicKey: Uint8Array
+): string {
+  const ephemeralKeyPair = box.keyPair()
+  const nonce = randomBytes(24)
+  
+  const encrypted = box(
+    dataKey,
+    nonce,
+    recipientPublicKey,
+    ephemeralKeyPair.secretKey
+  )
+  
+  const result = new Uint8Array(
+    1 + 32 + nonce.length + encrypted.length
+  )
+  result[0] = 0 // version
+  result.set(ephemeralKeyPair.publicKey, 1)
+  result.set(nonce, 33)
+  result.set(encrypted, 57)
+  
+  return base64.encode(result)
+}
+```
+
+```typescript Key Unwrapping
+function unwrapDataKey(
+  wrapped: string,
+  recipientSecretKey: Uint8Array
+): Uint8Array {
+  const bytes = base64.decode(wrapped)
+  
+  const version = bytes[0]
+  if (version !== 0) throw new Error('Unsupported version')
+  
+  const ephPublicKey = bytes.slice(1, 33)
+  const nonce = bytes.slice(33, 57)
+  const encrypted = bytes.slice(57)
+  
+  const dataKey = box.open(
+    encrypted,
+    nonce,
+    ephPublicKey,
+    recipientSecretKey
+  )
+  
+  if (!dataKey) throw new Error('Key unwrap failed')
+  return dataKey
+}
+```
+</CodeGroup>
+
+## Where Encryption Is Applied
+
+```mermaid
+graph TB
+    subgraph "Client-Encrypted Fields"
+        direction TB
+        S1[Session metadata]
+        S2[Session agent state]
+        S3[Session messages]
+        M1[Machine metadata]
+        M2[Daemon state]
+        A1[Artifact header]
+        A2[Artifact body]
+        K1[KV store values]
+        AK[Access keys]
+    end
+
+    subgraph "Server Storage"
+        DB[(Postgres)]
+    end
+
+    S1 & S2 & S3 --> |opaque strings| DB
+    M1 & M2 --> |opaque strings| DB
+    A1 & A2 --> |opaque bytes| DB
+    K1 --> |opaque bytes| DB
+    AK --> |opaque string| DB
+
+    style S1 fill:#e1f5fe
+    style S2 fill:#e1f5fe
+    style S3 fill:#e1f5fe
+    style M1 fill:#e1f5fe
+    style M2 fill:#e1f5fe
+    style A1 fill:#e1f5fe
+    style A2 fill:#e1f5fe
+    style K1 fill:#e1f5fe
+    style AK fill:#e1f5fe
+```
+
+Server treats these fields as opaque strings/blobs. Client encrypts before sending.
+
+### Session Metadata + Agent State
+
+Encrypted by client, stored as strings in DB.
+
+**Used in**:
+- `POST /v1/sessions` (create/load)
+- WebSocket `update-metadata` / `update-state`
+- `update-session` events
+
+<Expandable title="Metadata structure (before encryption)">
+
+```typescript
+// packages/happy-cli/src/api/types.ts
+
+export type Metadata = {
+  path: string
+  host: string
+  homeDir: string
+  happyHomeDir: string
+  happyLibDir: string
+  happyToolsDir: string
+  version?: string
+  name?: string
+  os?: string
+  summary?: {
+    text: string
+    updatedAt: number
+  }
+  machineId?: string
+  claudeSessionId?: string
+  tools?: string[]
+  slashCommands?: string[]
+  startedFromDaemon?: boolean
+  hostPid?: number
+  startedBy?: 'daemon' | 'terminal'
+  lifecycleState?: 'running' | 'archiveRequested' | 'archived'
+  lifecycleStateSince?: number
+  archivedBy?: string
+  archiveReason?: string
+  flavor?: string
+}
+```
+
+</Expandable>
+
+<Expandable title="Agent state structure (before encryption)">
+
+```typescript
+export type AgentState = {
+  controlledByUser?: boolean
+  requests?: {
+    [id: string]: {
+      tool: string
+      arguments: any
+      createdAt: number
+    }
+  }
+  completedRequests?: {
+    [id: string]: {
+      tool: string
+      arguments: any
+      createdAt: number
+      completedAt: number
+      status: 'canceled' | 'denied' | 'approved'
+      reason?: string
+      mode?: PermissionMode
+      decision?: 'approved' | 'approved_for_session' | 'denied' | 'abort'
+      allowTools?: string[]
+    }
+  }
+}
+```
+
+</Expandable>
+
+### Session Messages
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Server
+    participant DB as Postgres
+
+    Client->>Client: Encrypt message
+    Client->>Server: emit "message" { sid, message: "<base64>" }
+    Server->>DB: Store { t: "encrypted", c: "<base64>" }
+
+    Note over Server: Later, sync to other clients
+
+    Server->>Client: update "new-message"<br/>content: { t: "encrypted", c: "<base64>" }
+    Client->>Client: Decrypt message
+```
+
+- Client emits `message` with base64 encrypted blob
+- Server stores as `SessionMessage.content`: `{ t: "encrypted", c: "<base64>" }`
+- Server emits back in `new-message` updates with same structure
+
+<Expandable title="Message content structure (before encryption)">
+
+```typescript
+// User message
+export type UserMessage = {
+  role: 'user'
+  content: {
+    type: 'text'
+    text: string
+  }
+  localKey?: string
+  meta?: MessageMeta
+}
+
+// Agent message
+export type AgentMessage = {
+  role: 'agent'
+  content: {
+    type: 'output'
+    data: any
+  }
+  meta?: MessageMeta
+}
+
+export type MessageContent = UserMessage | AgentMessage
+```
+
+</Expandable>
+
+### Machine Metadata + Daemon State
+
+Encrypted by client, stored as strings in DB.
+
+**Used in**:
+- `POST /v1/machines`
+- WebSocket `machine-update-metadata` / `machine-update-state`
+- `update-machine` events
+
+<Expandable title="Machine structures (before encryption)">
+
+```typescript
+export type MachineMetadata = {
+  host: string
+  platform: string
+  happyCliVersion: string
+  homeDir: string
+  happyHomeDir: string
+  happyLibDir: string
+}
+
+export type DaemonState = {
+  status: 'running' | 'shutting-down'
+  pid?: number
+  httpPort?: number
+  startedAt?: number
+  shutdownRequestedAt?: number
+  shutdownSource?: 'mobile-app' | 'cli' | 'os-signal' | 'unknown'
+}
+```
+
+</Expandable>
+
+### Artifacts
+
+- `header` and `body` encrypted bytes, base64 on wire
+- Stored as `Bytes` in DB
+- Emitted in `new-artifact` / `update-artifact` events as base64 strings
+
+### Access Keys
+
+- `AccessKey.data` is opaque encrypted string
+- Server does not decode or inspect contents
+
+### Key-Value Store
+
+- `UserKVStore.value` encrypted bytes, base64 on wire
+- `kvMutate` expects base64 strings
+- `kvGet/list/bulk` return base64 strings
+
+## On-Wire Formats
+
+```mermaid
+graph LR
+    subgraph "Wire Format"
+        JSON[JSON payload]
+        B64["base64 strings<br/>(encrypted bytes)"]
+        Plain["plain values<br/>(ids, versions, timestamps)"]
+    end
+
+    JSON --> B64
+    JSON --> Plain
+```
+
+All `...` values below are base64 strings representing encrypted bytes.
+
+### Session Creation
+
+```http
+POST /v1/sessions
+```
+
+```json
+{
+  "tag": "<string>",
+  "metadata": "<base64 encrypted>",
+  "agentState": "<base64 encrypted or null>",
+  "dataEncryptionKey": "<base64 data key bundle or null>"
+}
+```
+
+### Encrypted Message (Client → Server)
+
+```
+Socket emit: "message"
+```
+
+```json
+{
+  "sid": "<session id>",
+  "message": "<base64 encrypted>"
+}
+```
+
+### Encrypted Message (Server → Client)
+
+```
+update.body.t = "new-message"
+```
+
+```json
+{
+  "t": "encrypted",
+  "c": "<base64 encrypted>"
+}
+```
+
+### Session Metadata Update (WebSocket)
+
+```
+Socket emit: "update-metadata"
+```
+
+```json
+{
+  "sid": "<session id>",
+  "metadata": "<base64 encrypted>",
+  "expectedVersion": 3
+}
+```
+
+### Machine State Update (WebSocket)
+
+```
+Socket emit: "machine-update-state"
+```
+
+```json
+{
+  "machineId": "<machine id>",
+  "daemonState": "<base64 encrypted>",
+  "expectedVersion": 2
+}
+```
+
+### Artifact Create (HTTP)
+
+```http
+POST /v1/artifacts
+```
+
+```json
+{
+  "id": "<uuid>",
+  "header": "<base64 encrypted>",
+  "body": "<base64 encrypted>",
+  "dataEncryptionKey": "<base64 data key bundle>"
+}
+```
+
+### KV Mutate (HTTP)
+
+```http
+POST /v1/kv
+```
+
+```json
+{
+  "mutations": [
+    { "key": "prefs.theme", "value": "<base64 encrypted>", "version": 2 },
+    { "key": "prefs.legacy", "value": null, "version": 5 }
+  ]
+}
+```
+
+## Decryption Flow (Client Side)
+
+```mermaid
+flowchart TD
+    Start([Receive encrypted field]) --> B64[Decode base64 to bytes]
+    B64 --> Check{Has dataKey?}
+
+    Check --> |No| Legacy[Use legacy variant]
+    Check --> |Yes| DataKey[Use dataKey variant]
+
+    subgraph "Legacy Path"
+        Legacy --> ExtractL[Extract nonce + ciphertext]
+        ExtractL --> DecryptL[secretbox.open with shared key]
+    end
+
+    subgraph "DataKey Path"
+        DataKey --> GetDEK[Decrypt dataEncryptionKey bundle]
+        GetDEK --> ExtractD[Extract version + nonce + ciphertext + tag]
+        ExtractD --> DecryptD[AES-GCM decrypt with DEK]
+    end
+
+    DecryptL --> Plain([Plaintext JSON])
+    DecryptD --> Plain
+```
+
+**Steps**:
+1. Read base64 field from API/Socket
+2. Decode base64 to bytes
+3. Choose encryption variant (`legacy` or `dataKey`) based on local credentials
+4. Decrypt bytes using appropriate key and algorithm
+
+For `dataKey`, clients must first decrypt/derive per-session/machine data key from stored `dataEncryptionKey` bundle.
+
+## Server-Side Encryption (Service Tokens)
+
+```mermaid
+graph LR
+    subgraph "Third-Party Tokens"
+        GH[GitHub OAuth]
+        OAI[OpenAI]
+        ANT[Anthropic]
+        GEM[Gemini]
+    end
+
+    subgraph "Server"
+        Secret[HANDY_MASTER_SECRET]
+        KeyTree[KeyTree]
+        Encrypt[Encrypt]
+    end
+
+    DB[(Postgres)]
+
+    Secret --> KeyTree --> Encrypt
+    GH & OAI & ANT & GEM --> Encrypt --> DB
+
+    style GH fill:#fff3e0
+    style OAI fill:#fff3e0
+    style ANT fill:#fff3e0
+    style GEM fill:#fff3e0
+```
+
+Server encrypts certain third-party tokens at rest:
+- GitHub OAuth tokens (`GithubUser.token`)
+- Vendor service tokens (`ServiceAccountToken.token`)
+
+These are encrypted with server-only KeyTree derived from `HANDY_MASTER_SECRET` and are **not** end-to-end encrypted.
+
+## Encoding Conventions
+
+```mermaid
+graph TB
+    subgraph "Encoding Rules"
+        E1["Encrypted bytes → base64 string"]
+        E2["Timestamps → plain number (epoch ms)"]
+        E3["IDs, tags, versions → plain string/number"]
+    end
+
+    subgraph "Examples"
+        Ex1["metadata: 'SGVsbG8gV29ybGQ='"]
+        Ex2["createdAt: 1704067200000"]
+        Ex3["id: 'abc-123', version: 5"]
+    end
+
+    E1 --> Ex1
+    E2 --> Ex2
+    E3 --> Ex3
+```
+
+- All encrypted bytes are base64 strings on wire
+- Timestamps remain plain numbers (epoch ms), not encrypted by server
+- Non-encrypted identifiers (ids, tags, versions) always plain strings/numbers
+
+## Implementation References
+
+<CodeGroup>
+```typescript packages/happy-cli/src/api/encryption.ts
+// Client-side encryption implementation
+```
+
+```typescript packages/happy-cli/src/api/types.ts
+// Session message format and schemas
+```
+
+```typescript packages/happy-server/sources/app/api/socket/sessionUpdateHandler.ts
+// Server message ingestion
+```
+
+```typescript packages/happy-server/sources/app/api/routes/artifactsRoutes.ts
+// Artifact routes
+```
+
+```typescript packages/happy-server/sources/app/kv/kvMutate.ts
+// KV store mutation
+```
+</CodeGroup>
+
+## Related Documentation
+
+<CardGroup cols={2}>
+  <Card title="Protocol" icon="network-wired" href="/architecture/protocol">
+    WebSocket and HTTP protocol specification
+  </Card>
+  <Card title="CLI Architecture" icon="terminal" href="/architecture/cli">
+    Client-side API and encryption usage
+  </Card>
+  <Card title="Backend Architecture" icon="server" href="/architecture/backend">
+    Server-side storage and handling
+  </Card>
+</CardGroup>

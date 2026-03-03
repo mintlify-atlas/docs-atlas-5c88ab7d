@@ -1,0 +1,479 @@
+---
+title: 'Daemon Mode'
+description: 'Background service for persistent session management and remote control'
+icon: 'server'
+---
+
+The Happy daemon is a persistent background process that manages sessions and enables remote control from your mobile device.
+
+## Overview
+
+The daemon provides:
+- **Persistent session management** - Sessions survive even when you close terminal
+- **Remote session spawning** - Start new sessions from mobile/web
+- **Auto-updates** - Automatically restarts with new CLI versions
+- **Machine presence** - Maintains connection to Happy cloud
+
+## Daemon Lifecycle
+
+### Auto-Start Behavior
+
+The daemon **automatically starts** when you run any Happy command:
+
+```bash
+# Daemon auto-starts with this command
+happy
+```
+
+**What happens:**
+1. Checks if daemon is running
+2. Verifies daemon version matches CLI version
+3. Starts daemon if not running or outdated
+4. Continues with your command
+
+### Manual Control
+
+<Steps>
+  <Step title="Start the daemon manually">
+    ```bash
+    happy daemon start
+    ```
+    
+    **Output:**
+    ```
+    Daemon started successfully
+    PID: 12345
+    Port: 50097
+    ```
+  </Step>
+  
+  <Step title="Check daemon status">
+    ```bash
+    happy daemon status
+    ```
+    
+    **Output:**
+    ```
+    Daemon Status:
+    ✓ Running (PID: 12345)
+    Version: 0.9.0
+    HTTP Port: 50097
+    Uptime: 2h 15m
+    Sessions: 2 active
+    ```
+  </Step>
+  
+  <Step title="Stop the daemon">
+    ```bash
+    happy daemon stop
+    ```
+    
+    <Warning>
+    Active sessions will **continue running** even after stopping the daemon. Use `happy doctor clean` to kill all processes.
+    </Warning>
+  </Step>
+</Steps>
+
+## Daemon State
+
+### State File Location
+
+The daemon stores its state in:
+
+```bash
+~/.happy/daemon.state.json
+```
+
+### State File Structure
+
+```json
+{
+  "pid": 12345,
+  "httpPort": 50097,
+  "startTime": "3/3/2026, 6:46:22 PM",
+  "startedWithCliVersion": "0.9.0",
+  "lastHeartbeat": "3/3/2026, 6:47:22 PM",
+  "daemonLogPath": "/Users/you/.happy/logs/2026-03-03-18-46-22-daemon.log"
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `pid` | Process ID of daemon |
+| `httpPort` | Local control server port |
+| `startTime` | When daemon was started |
+| `startedWithCliVersion` | CLI version daemon is running |
+| `lastHeartbeat` | Last health check timestamp |
+| `daemonLogPath` | Path to daemon log file |
+
+### Lock File
+
+The daemon uses an exclusive lock file to prevent multiple instances:
+
+```bash
+~/.happy/daemon.lock
+```
+
+- Created with `O_EXCL` flag (atomic acquisition)
+- Contains daemon PID
+- Automatically released on graceful shutdown
+
+## Session Management
+
+### Listing Active Sessions
+
+```bash
+happy daemon list
+```
+
+**Output:**
+```json
+[
+  {
+    "pid": 12346,
+    "startedBy": "daemon",
+    "happySessionId": "sess_abc123",
+    "directory": "/Users/you/project",
+    "agent": "claude"
+  },
+  {
+    "pid": 12347,
+    "startedBy": "terminal",
+    "happySessionId": "sess_xyz789",
+    "agent": "gemini"
+  }
+]
+```
+
+### Session Types
+
+<AccordionGroup>
+  <Accordion title="Daemon-spawned sessions">
+    Sessions started by the daemon (usually from mobile/web).
+    
+    **Characteristics:**
+    - Run in detached mode
+    - Survive daemon restarts
+    - Can be spawned remotely
+    - Tracked in daemon state
+    
+    **Starting from mobile:**
+    1. Open Happy mobile app
+    2. Navigate to machine view
+    3. Tap "Start Session"
+    4. Session spawns on your machine
+  </Accordion>
+  
+  <Accordion title="Terminal-spawned sessions">
+    Sessions started directly from terminal.
+    
+    **Characteristics:**
+    - Run in foreground
+    - Report to daemon for tracking
+    - Can be monitored remotely
+    - Listed in daemon session list
+    
+    **Example:**
+    ```bash
+    happy gemini
+    ```
+  </Accordion>
+</AccordionGroup>
+
+### Stopping a Session
+
+```bash
+happy daemon stop-session sess_abc123
+```
+
+<Note>
+Sessions are identified by their Happy session ID, not PID.
+</Note>
+
+## Auto-Update System
+
+### Version Check
+
+The daemon checks for version mismatches every 60 seconds:
+
+```mermaid
+graph TD
+    A[Heartbeat] --> B{Check package.json}
+    B --> C{Version matches?}
+    C -->|Yes| D[Continue]
+    C -->|No| E[Spawn new daemon]
+    E --> F[Wait to be killed]
+    F --> G[New daemon takes over]
+```
+
+### Update Process
+
+<Steps>
+  <Step title="Package is upgraded">
+    ```bash
+    npm upgrade -g happy-coder
+    ```
+  </Step>
+  
+  <Step title="Daemon detects mismatch">
+    On next heartbeat (within 60s), daemon reads `package.json` from disk and compares with its compiled version.
+  </Step>
+  
+  <Step title="Self-restart initiated">
+    ```bash
+    # Daemon spawns new version
+    happy daemon start
+    ```
+    
+    Old daemon hangs, waiting to be killed.
+  </Step>
+  
+  <Step title="New daemon takes over">
+    New daemon:
+    1. Sees old daemon is outdated
+    2. Sends SIGTERM to old daemon
+    3. Takes over with new version
+  </Step>
+</Steps>
+
+<Info>
+Active sessions **continue running** during daemon restarts.
+</Info>
+
+## Control Server
+
+The daemon runs a local HTTP server for IPC:
+
+### Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/list` | GET | List active sessions |
+| `/stop-session` | POST | Stop specific session |
+| `/spawn-session` | POST | Create new session |
+| `/stop` | POST | Shutdown daemon |
+| `/session-started` | POST | Session self-report webhook |
+
+### Security
+
+- **Localhost only**: Server binds to `127.0.0.1`
+- **Random port**: Assigned dynamically, stored in state file
+- **No authentication**: Protected by localhost binding
+
+### Port Discovery
+
+CLI tools find the daemon by reading `daemon.state.json`:
+
+```typescript
+const state = readDaemonState()
+const port = state.httpPort
+const response = await fetch(`http://127.0.0.1:${port}/list`)
+```
+
+## Health Monitoring
+
+### Heartbeat System
+
+Every 60 seconds, the daemon:
+
+<Steps>
+  <Step title="Prune stale sessions">
+    Checks if tracked sessions are still alive:
+    
+    ```typescript
+    process.kill(pid, 0) // Signal 0 = just check
+    ```
+    
+    Removes dead processes from tracking.
+  </Step>
+  
+  <Step title="Check for updates">
+    Compares running version with `package.json` on disk.
+    
+    If mismatch → triggers self-restart.
+  </Step>
+  
+  <Step title="Write heartbeat">
+    Updates `daemon.state.json` with current timestamp:
+    
+    ```json
+    {
+      "lastHeartbeat": "3/3/2026, 6:47:22 PM"
+    }
+    ```
+  </Step>
+</Steps>
+
+### Sleep Prevention
+
+On macOS, the daemon uses `caffeinate` to prevent system sleep:
+
+```bash
+# Automatically started with daemon
+caffeinate -i -w <daemon-pid>
+```
+
+**Disable with:**
+```bash
+export HAPPY_DISABLE_CAFFEINATE=true
+```
+
+## Logs
+
+### Daemon Logs
+
+```bash
+# Get log file path
+happy daemon logs
+
+# Output:
+# /Users/you/.happy/logs/2026-03-03-18-46-22-daemon.log
+```
+
+### Log Format
+
+```
+[DAEMON RUN] Starting daemon process...
+[DAEMON RUN] Auth and machine setup complete
+[DAEMON RUN] Control server started on port 50097
+[DAEMON RUN] Daemon started successfully
+[DAEMON RUN] Health check completed at 3/3/2026, 6:47:22 PM
+```
+
+### Log Location
+
+```bash
+~/.happy/logs/
+├── 2026-03-03-18-46-22-daemon.log
+├── 2026-03-03-19-15-30-daemon.log
+└── ...
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Daemon won't start">
+    **Check for lock file:**
+    ```bash
+    ls -la ~/.happy/daemon.lock
+    ```
+    
+    **Remove stale lock:**
+    ```bash
+    rm ~/.happy/daemon.lock
+    happy daemon start
+    ```
+    
+    **Check for port conflicts:**
+    ```bash
+    lsof -i :50097
+    ```
+  </Accordion>
+  
+  <Accordion title="Daemon keeps restarting">
+    **Version mismatch** - ensure CLI and daemon versions match:
+    
+    ```bash
+    happy --version
+    happy daemon status
+    ```
+    
+    **Reinstall if needed:**
+    ```bash
+    npm upgrade -g happy-coder
+    happy daemon stop
+    happy daemon start
+    ```
+  </Accordion>
+  
+  <Accordion title="Sessions not tracked">
+    Sessions report to daemon via webhook. Check:
+    
+    1. Daemon is running: `happy daemon status`
+    2. Session logs for webhook errors
+    3. Network connectivity to localhost
+    
+    **Force session report:**
+    ```bash
+    # Sessions auto-report on startup
+    # Restart session if needed
+    ```
+  </Accordion>
+  
+  <Accordion title="Clean up everything">
+    **Kill all Happy processes:**
+    ```bash
+    happy doctor clean
+    ```
+    
+    **Output:**
+    ```
+    Cleaned up 5 runaway processes
+    ```
+    
+    <Warning>
+    This will terminate **all** Happy-related processes, including active sessions.
+    </Warning>
+  </Accordion>
+</AccordionGroup>
+
+## Advanced Configuration
+
+### Custom Heartbeat Interval
+
+```bash
+# Change heartbeat from 60s to 30s
+export HAPPY_DAEMON_HEARTBEAT_INTERVAL=30000
+happy daemon start
+```
+
+### Custom Home Directory
+
+```bash
+# Use different directory for daemon state
+export HAPPY_HOME_DIR=~/.happy-dev
+happy daemon start
+```
+
+### Debug Mode
+
+```bash
+# Enable verbose logging
+export DEBUG=true
+happy daemon start
+
+# View logs
+tail -f $(happy daemon logs)
+```
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Let it auto-start" icon="bolt">
+    Don't manually manage daemon unless needed. Auto-start handles version updates automatically.
+  </Card>
+  
+  <Card title="Monitor health" icon="heart-pulse">
+    Periodically check `happy daemon status` to ensure daemon is healthy.
+  </Card>
+  
+  <Card title="Clean old logs" icon="trash">
+    Daemon logs accumulate over time. Clean old logs from `~/.happy/logs/`.
+  </Card>
+  
+  <Card title="Use doctor for cleanup" icon="broom">
+    Use `happy doctor clean` instead of manually killing processes.
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Mobile App Setup" icon="mobile" href="/guides/mobile-app">
+    Connect your mobile device to control sessions
+  </Card>
+  
+  <Card title="Authentication" icon="key" href="/guides/authentication">
+    Setup QR code authentication flow
+  </Card>
+</CardGroup>

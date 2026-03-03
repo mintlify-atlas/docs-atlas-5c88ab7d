@@ -1,0 +1,1303 @@
+---
+title: "Session Events"
+description: "Session-scoped WebSocket events and RPC methods"
+---
+
+## Overview
+
+Session-scoped connections receive real-time updates for a specific session, including messages, metadata changes, and agent state updates. These connections are typically used by CLI agents running within a session.
+
+**Connection type**: `session-scoped`
+
+**Required auth**: `sessionId` in handshake
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts`
+
+## Client → Server Events
+
+### message
+
+Send an encrypted message to the session. Creates a new session message that is broadcast to all interested connections.
+
+**Event**: `message`
+
+**Payload**:
+
+<ParamField path="sid" type="string" required>
+  Session ID
+</ParamField>
+
+<ParamField path="message" type="string" required>
+  Base64-encoded encrypted message content
+</ParamField>
+
+<ParamField path="localId" type="string">
+  Optional client-generated UUID for deduplication
+</ParamField>
+
+**Response**: None (fire-and-forget)
+
+**Example**:
+
+```typescript
+socket.emit('message', {
+  sid: 'abc123',
+  message: 'base64-encrypted-content',
+  localId: 'uuid-v4'
+});
+```
+
+**Server behavior**:
+
+1. Validates session ownership
+2. Creates `SessionMessage` in database with auto-incremented `seq`
+3. Emits `new-message` update event to all interested connections (user-scoped and session-scoped)
+4. Uses `localId` for idempotency - duplicate `localId` is silently ignored
+
+**Source**: `packages/happy-server/sources/app/api/socket/sessionUpdateHandler.ts:186-245`, `packages/happy-cli/src/api/apiSession.ts:337-346`
+
+---
+
+### update-metadata
+
+Update session metadata with optimistic concurrency control.
+
+**Event**: `update-metadata`
+
+**Payload**:
+
+<ParamField path="sid" type="string" required>
+  Session ID
+</ParamField>
+
+<ParamField path="metadata" type="string" required>
+  Base64-encoded encrypted metadata
+</ParamField>
+
+<ParamField path="expectedVersion" type="number" required>
+  Current metadata version number (for optimistic locking)
+</ParamField>
+
+**Response** (via callback):
+
+<ResponseField name="result" type="string" required>
+  One of: `success`, `version-mismatch`, `error`
+</ResponseField>
+
+<ResponseField name="version" type="number">
+  New version number (on success) or current version (on mismatch)
+</ResponseField>
+
+<ResponseField name="metadata" type="string">
+  Encrypted metadata (echoed on success, current on mismatch)
+</ResponseField>
+
+**Example**:
+
+```typescript
+const response = await socket.emitWithAck('update-metadata', {
+  sid: 'abc123',
+  metadata: 'base64-encrypted-metadata',
+  expectedVersion: 5
+});
+
+if (response.result === 'success') {
+  console.log('Updated to version', response.version);
+} else if (response.result === 'version-mismatch') {
+  console.log('Conflict! Server is at version', response.version);
+  // Merge and retry
+}
+```
+
+**Server behavior**:
+
+1. Validates session ownership
+2. Atomically updates metadata only if `metadataVersion === expectedVersion`
+3. Increments version to `expectedVersion + 1`
+4. Emits `update-session` update event to all interested connections
+5. Returns version mismatch if concurrent update occurred
+
+**Metadata contents** (decrypted):
+
+<ResponseField name="path" type="string">
+  Working directory path
+</ResponseField>
+
+<ResponseField name="host" type="string">
+  Hostname
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  Session display name
+</ResponseField>
+
+<ResponseField name="summary" type="object">
+  Session summary
+  
+  <Expandable title="properties">
+    <ResponseField name="text" type="string">
+      Summary text
+    </ResponseField>
+    <ResponseField name="updatedAt" type="number">
+      Unix timestamp (milliseconds)
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="machineId" type="string">
+  Associated machine ID (if started from daemon)
+</ResponseField>
+
+<ResponseField name="claudeSessionId" type="string">
+  Claude Code session ID
+</ResponseField>
+
+<ResponseField name="lifecycleState" type="string">
+  One of: `running`, `archiveRequested`, `archived`
+</ResponseField>
+
+See `packages/happy-cli/src/api/types.ts:234-273` for full metadata schema.
+
+**Source**: `packages/happy-server/sources/app/api/socket/sessionUpdateHandler.ts:12-72`, `packages/happy-cli/src/api/apiSession.ts:527-547`
+
+---
+
+### update-state
+
+Update session agent state with optimistic concurrency control.
+
+**Event**: `update-state`
+
+**Payload**:
+
+<ParamField path="sid" type="string" required>
+  Session ID
+</ParamField>
+
+<ParamField path="agentState" type="string | null" required>
+  Base64-encoded encrypted agent state, or null to clear
+</ParamField>
+
+<ParamField path="expectedVersion" type="number" required>
+  Current agent state version number
+</ParamField>
+
+**Response** (via callback):
+
+<ResponseField name="result" type="string" required>
+  One of: `success`, `version-mismatch`, `error`
+</ResponseField>
+
+<ResponseField name="version" type="number">
+  New version number (on success) or current version (on mismatch)
+</ResponseField>
+
+<ResponseField name="agentState" type="string | null">
+  Encrypted agent state (echoed on success, current on mismatch)
+</ResponseField>
+
+**Example**:
+
+```typescript
+const response = await socket.emitWithAck('update-state', {
+  sid: 'abc123',
+  agentState: 'base64-encrypted-state',
+  expectedVersion: 3
+});
+
+if (response.result === 'success') {
+  console.log('State updated to version', response.version);
+}
+```
+
+**Agent state contents** (decrypted):
+
+<ResponseField name="controlledByUser" type="boolean | null">
+  Whether the session is being controlled by a user
+</ResponseField>
+
+<ResponseField name="requests" type="object">
+  Map of pending permission requests
+  
+  <Expandable title="structure">
+    Key: Request ID (UUID)
+    
+    Value:
+    <ResponseField name="tool" type="string">
+      Tool name requesting permission
+    </ResponseField>
+    <ResponseField name="arguments" type="any">
+      Tool arguments
+    </ResponseField>
+    <ResponseField name="createdAt" type="number">
+      Unix timestamp (milliseconds)
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="completedRequests" type="object">
+  Map of completed permission requests
+  
+  <Expandable title="structure">
+    Includes all fields from `requests`, plus:
+    
+    <ResponseField name="completedAt" type="number">
+      Unix timestamp (milliseconds)
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      One of: `canceled`, `denied`, `approved`
+    </ResponseField>
+    <ResponseField name="decision" type="string">
+      One of: `approved`, `approved_for_session`, `denied`, `abort`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+See `packages/happy-cli/src/api/types.ts:275-298` for full agent state schema.
+
+**Source**: `packages/happy-server/sources/app/api/socket/sessionUpdateHandler.ts:74-138`, `packages/happy-cli/src/api/apiSession.ts:553-575`
+
+---
+
+### session-alive
+
+Heartbeat event to mark session as active and update thinking state.
+
+**Event**: `session-alive`
+
+**Payload**:
+
+<ParamField path="sid" type="string" required>
+  Session ID
+</ParamField>
+
+<ParamField path="time" type="number" required>
+  Unix timestamp (milliseconds) of heartbeat
+</ParamField>
+
+<ParamField path="thinking" type="boolean">
+  Whether the agent is currently thinking/processing
+</ParamField>
+
+<ParamField path="mode" type="string">
+  Operating mode: `local` or `remote`
+</ParamField>
+
+**Response**: None (fire-and-forget)
+
+**Example**:
+
+```typescript
+setInterval(() => {
+  socket.volatile.emit('session-alive', {
+    sid: 'abc123',
+    time: Date.now(),
+    thinking: true,
+    mode: 'local'
+  });
+}, 20000);
+```
+
+**Server behavior**:
+
+1. Validates session ownership
+2. Updates session `lastActiveAt` timestamp (throttled to avoid excessive DB writes)
+3. Emits `activity` ephemeral event to user-scoped connections
+4. Ignores timestamps more than 10 minutes old or in the future
+
+**Recommended interval**: 20 seconds
+
+**Use `volatile` flag**: Yes - heartbeats can be dropped without issue
+
+**Source**: `packages/happy-server/sources/app/api/socket/sessionUpdateHandler.ts:139-183`, `packages/happy-cli/src/api/apiSession.ts:475-485`
+
+---
+
+### session-end
+
+Mark session as inactive and send final activity update.
+
+**Event**: `session-end`
+
+**Payload**:
+
+<ParamField path="sid" type="string" required>
+  Session ID
+</ParamField>
+
+<ParamField path="time" type="number" required>
+  Unix timestamp (milliseconds) when session ended
+</ParamField>
+
+**Response**: None (fire-and-forget)
+
+**Example**:
+
+```typescript
+socket.emit('session-end', {
+  sid: 'abc123',
+  time: Date.now()
+});
+```
+
+**Server behavior**:
+
+1. Updates session `active` to `false`
+2. Sets `lastActiveAt` to provided timestamp
+3. Emits `activity` ephemeral event with `active: false` to user-scoped connections
+
+**Source**: `packages/happy-server/sources/app/api/socket/sessionUpdateHandler.ts:247-288`, `packages/happy-cli/src/api/apiSession.ts:490-492`
+
+---
+
+### usage-report
+
+Report token usage and cost for a session.
+
+**Event**: `usage-report`
+
+**Payload**:
+
+<ParamField path="key" type="string" required>
+  Usage key identifier (e.g., `claude-session`)
+</ParamField>
+
+<ParamField path="sessionId" type="string">
+  Session ID (optional for session-specific usage)
+</ParamField>
+
+<ParamField path="tokens" type="object" required>
+  Token usage breakdown
+  
+  <Expandable title="properties">
+    <ResponseField name="total" type="number" required>
+      Total tokens used
+    </ResponseField>
+    <ResponseField name="input" type="number">
+      Input tokens
+    </ResponseField>
+    <ResponseField name="output" type="number">
+      Output tokens
+    </ResponseField>
+    <ResponseField name="cache_creation" type="number">
+      Cache creation tokens
+    </ResponseField>
+    <ResponseField name="cache_read" type="number">
+      Cache read tokens
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="cost" type="object" required>
+  Cost breakdown in USD
+  
+  <Expandable title="properties">
+    <ResponseField name="total" type="number" required>
+      Total cost
+    </ResponseField>
+    <ResponseField name="input" type="number">
+      Input cost
+    </ResponseField>
+    <ResponseField name="output" type="number">
+      Output cost
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+**Response**: None (fire-and-forget)
+
+**Example**:
+
+```typescript
+socket.emit('usage-report', {
+  key: 'claude-session',
+  sessionId: 'abc123',
+  tokens: {
+    total: 15240,
+    input: 12000,
+    output: 3240,
+    cache_creation: 0,
+    cache_read: 0
+  },
+  cost: {
+    total: 0.0458,
+    input: 0.0360,
+    output: 0.0098
+  }
+});
+```
+
+**Server behavior**:
+
+1. Stores usage report in database
+2. Optionally emits `usage` ephemeral event to user-scoped connections (if `sessionId` provided)
+
+**Source**: `packages/happy-server/sources/app/api/socket/usageHandler.ts`, `packages/happy-cli/src/api/apiSession.ts:497-522`
+
+---
+
+### ping
+
+Simple ping/pong for connection liveness check.
+
+**Event**: `ping`
+
+**Payload**: None
+
+**Response** (via callback): Empty object `{}`
+
+**Example**:
+
+```typescript
+const response = await socket.timeout(5000).emitWithAck('ping');
+console.log('Pong received');
+```
+
+**Source**: `packages/happy-server/sources/app/api/socket/pingHandler.ts`, `packages/happy-cli/src/api/apiSession.ts:589`
+
+## Server → Client Events
+
+### update
+
+Persistent sync event with session-related updates.
+
+**Event**: `update`
+
+**Payload**: See [Update Event Structure](/api/websocket/overview#update-events)
+
+**Body types** (discriminated by `body.t`):
+
+#### new-message
+
+New message added to the session.
+
+<ResponseField name="t" type="string" required>
+  `new-message`
+</ResponseField>
+
+<ResponseField name="sid" type="string" required>
+  Session ID
+</ResponseField>
+
+<ResponseField name="message" type="object" required>
+  Message object
+  
+  <Expandable title="properties">
+    <ResponseField name="id" type="string">
+      Message UUID
+    </ResponseField>
+    <ResponseField name="seq" type="number">
+      Message sequence number (per-session, monotonic)
+    </ResponseField>
+    <ResponseField name="content" type="object">
+      Message content
+      
+      <Expandable title="encrypted message">
+        <ResponseField name="t" type="string">
+          `encrypted`
+        </ResponseField>
+        <ResponseField name="c" type="string">
+          Base64-encoded encrypted message body
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="localId" type="string | null">
+      Client-provided local ID (for deduplication)
+    </ResponseField>
+    <ResponseField name="createdAt" type="number">
+      Unix timestamp (milliseconds)
+    </ResponseField>
+    <ResponseField name="updatedAt" type="number">
+      Unix timestamp (milliseconds)
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+**Example**:
+
+```json
+{
+  "id": "upd_abc123",
+  "seq": 42,
+  "body": {
+    "t": "new-message",
+    "sid": "session-uuid",
+    "message": {
+      "id": "msg-uuid",
+      "seq": 10,
+      "content": {
+        "t": "encrypted",
+        "c": "base64-encrypted-content"
+      },
+      "localId": "client-uuid",
+      "createdAt": 1704067200000,
+      "updatedAt": 1704067200000
+    }
+  },
+  "createdAt": 1704067200000
+}
+```
+
+**Source**: protocol.md:89, `packages/happy-cli/src/api/apiSession.ts:182-195`
+
+---
+
+#### update-session
+
+Session metadata or agent state changed.
+
+<ResponseField name="t" type="string" required>
+  `update-session`
+</ResponseField>
+
+<ResponseField name="id" type="string" required>
+  Session ID
+</ResponseField>
+
+<ResponseField name="metadata" type="object">
+  Metadata update (if metadata changed)
+  
+  <Expandable title="properties">
+    <ResponseField name="value" type="string">
+      Base64-encoded encrypted metadata
+    </ResponseField>
+    <ResponseField name="version" type="number">
+      New version number
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="agentState" type="object">
+  Agent state update (if agent state changed)
+  
+  <Expandable title="properties">
+    <ResponseField name="value" type="string | null">
+      Base64-encoded encrypted agent state, or null if cleared
+    </ResponseField>
+    <ResponseField name="version" type="number">
+      New version number
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+**Example**:
+
+```json
+{
+  "id": "upd_def456",
+  "seq": 43,
+  "body": {
+    "t": "update-session",
+    "id": "session-uuid",
+    "metadata": {
+      "value": "base64-encrypted-metadata",
+      "version": 6
+    }
+  },
+  "createdAt": 1704067200000
+}
+```
+
+**Source**: protocol.md:81-84, `packages/happy-cli/src/api/apiSession.ts:196-204`
+
+---
+
+#### new-session
+
+New session created (only received by user-scoped connections).
+
+<ResponseField name="t" type="string" required>
+  `new-session`
+</ResponseField>
+
+<ResponseField name="id" type="string" required>
+  Session UUID
+</ResponseField>
+
+<ResponseField name="seq" type="number" required>
+  Session sequence number (0 for new sessions)
+</ResponseField>
+
+<ResponseField name="metadata" type="string" required>
+  Base64-encoded encrypted metadata
+</ResponseField>
+
+<ResponseField name="metadataVersion" type="number" required>
+  Initial metadata version (1)
+</ResponseField>
+
+<ResponseField name="agentState" type="string | null" required>
+  Base64-encoded encrypted agent state, or null
+</ResponseField>
+
+<ResponseField name="agentStateVersion" type="number" required>
+  Initial agent state version (1)
+</ResponseField>
+
+<ResponseField name="dataEncryptionKey" type="string" required>
+  Base64-encoded encryption key for session data
+</ResponseField>
+
+<ResponseField name="active" type="boolean" required>
+  Session active status
+</ResponseField>
+
+<ResponseField name="activeAt" type="number" required>
+  Unix timestamp (milliseconds) of last activity
+</ResponseField>
+
+<ResponseField name="createdAt" type="number" required>
+  Unix timestamp (milliseconds) when created
+</ResponseField>
+
+<ResponseField name="updatedAt" type="number" required>
+  Unix timestamp (milliseconds) when last updated
+</ResponseField>
+
+**Source**: protocol.md:78-79
+
+---
+
+#### delete-session
+
+Session deleted (only received by user-scoped connections).
+
+<ResponseField name="t" type="string" required>
+  `delete-session`
+</ResponseField>
+
+<ResponseField name="sid" type="string" required>
+  Session ID that was deleted
+</ResponseField>
+
+**Source**: protocol.md:86-87
+
+---
+
+### ephemeral
+
+Transient activity/presence events.
+
+**Event**: `ephemeral`
+
+**Types**:
+
+#### activity
+
+Session presence and thinking state (only received by user-scoped connections).
+
+<ResponseField name="type" type="string" required>
+  `activity`
+</ResponseField>
+
+<ResponseField name="id" type="string" required>
+  Session ID
+</ResponseField>
+
+<ResponseField name="active" type="boolean" required>
+  Whether session is active
+</ResponseField>
+
+<ResponseField name="activeAt" type="number" required>
+  Unix timestamp (milliseconds) of activity
+</ResponseField>
+
+<ResponseField name="thinking" type="boolean">
+  Whether agent is thinking (only present when active=true)
+</ResponseField>
+
+**Example**:
+
+```json
+{
+  "type": "activity",
+  "id": "session-uuid",
+  "active": true,
+  "activeAt": 1704067200000,
+  "thinking": true
+}
+```
+
+**Source**: protocol.md:119
+
+---
+
+#### usage
+
+Token usage report for a session (only received by user-scoped connections).
+
+<ResponseField name="type" type="string" required>
+  `usage`
+</ResponseField>
+
+<ResponseField name="id" type="string" required>
+  Session ID
+</ResponseField>
+
+<ResponseField name="key" type="string" required>
+  Usage key identifier
+</ResponseField>
+
+<ResponseField name="tokens" type="number" required>
+  Total tokens used
+</ResponseField>
+
+<ResponseField name="cost" type="number" required>
+  Total cost in USD
+</ResponseField>
+
+<ResponseField name="timestamp" type="number" required>
+  Unix timestamp (milliseconds)
+</ResponseField>
+
+**Source**: protocol.md:121
+
+## RPC Events
+
+Session-scoped connections can register and call RPC methods. Common use case: Mobile app calls methods on the CLI agent.
+
+### rpc-register
+
+Register an RPC method handler.
+
+**Event**: `rpc-register`
+
+**Payload**:
+
+<ParamField path="method" type="string" required>
+  RPC method name (scoped per user)
+</ParamField>
+
+**Response**: Server emits `rpc-registered` event
+
+**Example**:
+
+```typescript
+socket.emit('rpc-register', {
+  method: 'read-file'
+});
+
+socket.on('rpc-registered', (data) => {
+  console.log('Registered:', data.method);
+});
+```
+
+**Source**: `packages/happy-server/sources/app/api/socket/rpcHandler.ts:8-33`, `packages/happy-cli/src/api/rpc/RpcHandlerManager.ts`
+
+---
+
+### rpc-unregister
+
+Unregister an RPC method handler.
+
+**Event**: `rpc-unregister`
+
+**Payload**:
+
+<ParamField path="method" type="string" required>
+  RPC method name to unregister
+</ParamField>
+
+**Response**: Server emits `rpc-unregistered` event
+
+**Source**: `packages/happy-server/sources/app/api/socket/rpcHandler.ts:36-64`
+
+---
+
+### rpc-call
+
+Call a registered RPC method on another connection.
+
+**Event**: `rpc-call`
+
+**Payload**:
+
+<ParamField path="method" type="string" required>
+  RPC method name
+</ParamField>
+
+<ParamField path="params" type="string" required>
+  Base64-encoded encrypted JSON parameters
+</ParamField>
+
+**Response** (via callback):
+
+<ResponseField name="ok" type="boolean" required>
+  Whether the call succeeded
+</ResponseField>
+
+<ResponseField name="result" type="string">
+  Base64-encoded encrypted result (if ok=true)
+</ResponseField>
+
+<ResponseField name="error" type="string">
+  Error message (if ok=false)
+</ResponseField>
+
+**Example**:
+
+```typescript
+// Caller side
+const response = await socket.timeout(30000).emitWithAck('rpc-call', {
+  method: 'read-file',
+  params: encryptedParams // base64-encoded encrypted JSON
+});
+
+if (response.ok) {
+  const result = decryptResult(response.result);
+  console.log('File contents:', result);
+} else {
+  console.error('RPC error:', response.error);
+}
+```
+
+**Timeout**: 30 seconds
+
+**Error conditions**:
+- `RPC method not available` - No handler registered or handler disconnected
+- `Cannot call RPC on the same socket` - Attempted self-call
+- `RPC call failed` - Handler threw error or timeout
+
+**Source**: `packages/happy-server/sources/app/api/socket/rpcHandler.ts:67-149`, `packages/happy-cli/src/api/rpc/RpcHandlerManager.ts`
+
+---
+
+### rpc-request
+
+Receive an RPC call from another connection (server → client).
+
+**Event**: `rpc-request`
+
+**Payload**:
+
+<ResponseField name="method" type="string" required>
+  RPC method name
+</ResponseField>
+
+<ResponseField name="params" type="string" required>
+  Base64-encoded encrypted JSON parameters
+</ResponseField>
+
+**Response** (via callback): Base64-encoded encrypted JSON result
+
+**Example**:
+
+```typescript
+// Handler side
+socket.on('rpc-request', async (data, callback) => {
+  const { method, params } = data;
+  
+  try {
+    const decryptedParams = decryptParams(params);
+    const result = await handleRpcMethod(method, decryptedParams);
+    const encrypted = encryptResult(result);
+    callback(encrypted);
+  } catch (error) {
+    const encrypted = encryptError(error.message);
+    callback(encrypted);
+  }
+});
+```
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:158-160`, `packages/happy-cli/src/api/rpc/RpcHandlerManager.ts`
+
+---
+
+### rpc-registered
+
+Confirmation that RPC method was registered (server → client).
+
+**Event**: `rpc-registered`
+
+**Payload**:
+
+<ResponseField name="method" type="string" required>
+  RPC method name that was registered
+</ResponseField>
+
+**Source**: `packages/happy-server/sources/app/api/socket/rpcHandler.ts:26`
+
+---
+
+### rpc-unregistered
+
+Confirmation that RPC method was unregistered (server → client).
+
+**Event**: `rpc-unregistered`
+
+**Payload**:
+
+<ResponseField name="method" type="string" required>
+  RPC method name that was unregistered
+</ResponseField>
+
+**Source**: `packages/happy-server/sources/app/api/socket/rpcHandler.ts:59`
+
+---
+
+### rpc-error
+
+RPC operation error (server → client).
+
+**Event**: `rpc-error`
+
+**Payload**:
+
+<ResponseField name="type" type="string" required>
+  Error type: `register`, `unregister`, etc.
+</ResponseField>
+
+<ResponseField name="error" type="string" required>
+  Error message
+</ResponseField>
+
+**Source**: `packages/happy-server/sources/app/api/socket/rpcHandler.ts`
+
+## Common RPC Methods
+
+These are common RPC methods implemented by CLI agents:
+
+### read-file
+
+Read a file from the session's working directory.
+
+**Params** (decrypted):
+
+```typescript
+{
+  path: string  // Relative or absolute path
+}
+```
+
+**Result** (decrypted):
+
+```typescript
+{
+  content: string  // File contents
+}
+```
+
+**Source**: `packages/happy-cli/src/modules/common/registerCommonHandlers.ts`
+
+---
+
+### write-file
+
+Write a file to the session's working directory.
+
+**Params** (decrypted):
+
+```typescript
+{
+  path: string,     // Relative or absolute path
+  content: string   // File contents
+}
+```
+
+**Result** (decrypted):
+
+```typescript
+{
+  success: true
+}
+```
+
+**Source**: `packages/happy-cli/src/modules/common/registerCommonHandlers.ts`
+
+---
+
+### list-directory
+
+List files in a directory.
+
+**Params** (decrypted):
+
+```typescript
+{
+  path: string  // Directory path
+}
+```
+
+**Result** (decrypted):
+
+```typescript
+{
+  files: Array<{
+    name: string,
+    type: 'file' | 'directory',
+    size?: number,
+    modified?: number
+  }>
+}
+```
+
+**Source**: `packages/happy-cli/src/modules/common/registerCommonHandlers.ts`
+
+## Event Flow Diagrams
+
+### Message Send Flow
+
+```mermaid
+sequenceDiagram
+    participant CLI as CLI Agent
+    participant Server
+    participant Mobile as Mobile App
+    
+    CLI->>Server: message (encrypted content)
+    Server->>Server: Create SessionMessage<br/>Allocate seq
+    Server->>Mobile: update (new-message)
+    Server->>CLI: update (new-message)
+    Note over CLI,Mobile: Both clients receive<br/>the new message
+```
+
+### Metadata Update Flow
+
+```mermaid
+sequenceDiagram
+    participant CLI as CLI Agent
+    participant Server
+    participant Mobile as Mobile App
+    
+    CLI->>Server: update-metadata (expectedVersion: 5)
+    Server->>Server: Check version<br/>Update if match
+    Server-->>CLI: success (version: 6)
+    Server->>Mobile: update (update-session)
+    Server->>CLI: update (update-session)
+    Note over CLI,Mobile: All clients sync<br/>new metadata
+```
+
+### Heartbeat Flow
+
+```mermaid
+sequenceDiagram
+    participant CLI as CLI Agent
+    participant Server
+    participant Mobile as Mobile App
+    
+    loop Every 20s
+        CLI->>Server: session-alive (thinking: true)
+        Server->>Server: Update lastActiveAt<br/>(throttled)
+        Server->>Mobile: ephemeral (activity)
+        Note over Mobile: Shows "Agent is thinking"
+    end
+```
+
+### RPC Flow
+
+```mermaid
+sequenceDiagram
+    participant CLI as CLI Agent
+    participant Server
+    participant Mobile as Mobile App
+    
+    CLI->>Server: rpc-register (method: 'read-file')
+    Server-->>CLI: rpc-registered
+    
+    Mobile->>Server: rpc-call (method: 'read-file', params: {...})
+    Server->>CLI: rpc-request (method, params)
+    CLI->>CLI: Read file from disk
+    CLI-->>Server: Encrypted result
+    Server-->>Mobile: RPC result
+```
+
+## TypeScript Types
+
+### Session Client Events
+
+```typescript
+// From packages/happy-cli/src/api/types.ts
+
+interface ClientToServerEvents {
+  message: (data: {
+    sid: string;
+    message: string;
+    localId?: string;
+  }) => void;
+  
+  'update-metadata': (data: {
+    sid: string;
+    expectedVersion: number;
+    metadata: string;
+  }, cb: (answer: {
+    result: 'error' | 'version-mismatch' | 'success';
+    version?: number;
+    metadata?: string;
+  }) => void) => void;
+  
+  'update-state': (data: {
+    sid: string;
+    expectedVersion: number;
+    agentState: string | null;
+  }, cb: (answer: {
+    result: 'error' | 'version-mismatch' | 'success';
+    version?: number;
+    agentState?: string | null;
+  }) => void) => void;
+  
+  'session-alive': (data: {
+    sid: string;
+    time: number;
+    thinking: boolean;
+    mode?: 'local' | 'remote';
+  }) => void;
+  
+  'session-end': (data: {
+    sid: string;
+    time: number;
+  }) => void;
+  
+  'usage-report': (data: {
+    key: string;
+    sessionId: string;
+    tokens: {
+      total: number;
+      [key: string]: number;
+    };
+    cost: {
+      total: number;
+      [key: string]: number;
+    };
+  }) => void;
+  
+  'ping': (callback: () => void) => void;
+  
+  'rpc-register': (data: { method: string }) => void;
+  'rpc-unregister': (data: { method: string }) => void;
+  'rpc-call': (data: {
+    method: string;
+    params: string;
+  }, callback: (response: {
+    ok: boolean;
+    result?: string;
+    error?: string;
+  }) => void) => void;
+}
+
+interface ServerToClientEvents {
+  update: (data: Update) => void;
+  ephemeral: (data: EphemeralEvent) => void;
+  'rpc-request': (data: {
+    method: string;
+    params: string;
+  }, callback: (response: string) => void) => void;
+  'rpc-registered': (data: { method: string }) => void;
+  'rpc-unregistered': (data: { method: string }) => void;
+  'rpc-error': (data: {
+    type: string;
+    error: string;
+  }) => void;
+}
+```
+
+## Best Practices
+
+### 1. Always Use Local IDs
+
+Include `localId` in message events for idempotency:
+
+```typescript
+import { randomUUID } from 'crypto';
+
+socket.emit('message', {
+  sid: sessionId,
+  message: encryptedContent,
+  localId: randomUUID() // Prevents duplicates on retry
+});
+```
+
+### 2. Handle Version Conflicts
+
+Implement retry logic for metadata/state updates:
+
+```typescript
+async function updateMetadataWithRetry(handler) {
+  for (let i = 0; i < 5; i++) {
+    const updated = handler(currentMetadata);
+    const response = await socket.emitWithAck('update-metadata', {
+      sid: sessionId,
+      expectedVersion: currentVersion,
+      metadata: encrypt(updated)
+    });
+    
+    if (response.result === 'success') {
+      currentVersion = response.version;
+      return;
+    }
+    
+    if (response.result === 'version-mismatch') {
+      // Merge server state and retry
+      currentMetadata = decrypt(response.metadata);
+      currentVersion = response.version;
+      await delay(100 * Math.pow(2, i));
+      continue;
+    }
+    
+    throw new Error('Update failed');
+  }
+}
+```
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:528-546`
+
+### 3. Send Heartbeats
+
+Maintain session presence with regular heartbeats:
+
+```typescript
+const heartbeat = setInterval(() => {
+  socket.volatile.emit('session-alive', {
+    sid: sessionId,
+    time: Date.now(),
+    thinking: isAgentActive,
+    mode: 'local'
+  });
+}, 20000);
+
+// Clean up on shutdown
+process.on('SIGINT', () => {
+  clearInterval(heartbeat);
+  socket.emit('session-end', {
+    sid: sessionId,
+    time: Date.now()
+  });
+});
+```
+
+### 4. Register RPC Handlers Early
+
+Register RPC handlers immediately after connection:
+
+```typescript
+socket.on('connect', () => {
+  // Re-register all RPC handlers
+  rpcHandlers.forEach(method => {
+    socket.emit('rpc-register', { method });
+  });
+});
+```
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:153`
+
+### 5. Encrypt All Data
+
+Never send plaintext sensitive data:
+
+```typescript
+// From packages/happy-cli/src/api/encryption.ts
+import { encrypt, encodeBase64 } from 'happy-coder';
+
+const metadata = {
+  path: '/home/user/project',
+  summary: { text: 'Working on API docs', updatedAt: Date.now() }
+};
+
+const encrypted = encodeBase64(encrypt(encryptionKey, 'dataKey', metadata));
+
+socket.emit('update-metadata', {
+  sid: sessionId,
+  metadata: encrypted,
+  expectedVersion: currentVersion
+});
+```
+
+**Source**: `packages/happy-cli/src/api/encryption.ts`

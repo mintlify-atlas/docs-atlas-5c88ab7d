@@ -1,0 +1,263 @@
+---
+title: System Architecture Overview
+description: High-level architecture and component relationships in Happy Coder
+---
+
+Happy Coder is a three-component distributed system that enables remote control and sharing of Claude Code sessions with end-to-end encryption.
+
+## System Components
+
+```mermaid
+graph TB
+    subgraph Clients
+        CLI[Happy CLI<br/>Node.js]
+        Mobile[Mobile App<br/>React Native]
+        Daemon[Machine Daemon<br/>Background Process]
+    end
+
+    subgraph "Happy Server"
+        API[Fastify API<br/>REST + WebSocket]
+        Events[Event Router<br/>Real-time Sync]
+    end
+
+    subgraph Storage
+        PG[(Postgres<br/>Prisma ORM)]
+        Redis[(Redis<br/>Cache/Pub-Sub)]
+        S3[(S3/MinIO<br/>Blob Storage)]
+    end
+
+    CLI --> API
+    Mobile --> API
+    Daemon --> API
+    CLI --> Events
+    Mobile --> Events
+    Daemon --> Events
+
+    API --> PG
+    API --> S3
+    Events --> Redis
+    Events --> PG
+```
+
+## Core Architecture Principles
+
+### End-to-End Encryption
+All user content is encrypted client-side before transmission. The server stores opaque encrypted blobs and cannot read:
+- Session metadata and agent state
+- Message content
+- Machine daemon state
+- Artifacts and key-value data
+
+<Note>
+Only service tokens (GitHub OAuth, AI vendor keys) are encrypted server-side using a KeyTree derived from `HANDY_MASTER_SECRET`.
+</Note>
+
+### Real-Time Synchronization
+Socket.IO provides real-time bidirectional communication with three connection scopes:
+- **User-scoped**: Receives all account updates
+- **Session-scoped**: Receives updates for a specific session
+- **Machine-scoped**: Used by daemons for machine state sync
+
+### Optimistic Concurrency
+Versioned fields prevent silent overwrites:
+- Session metadata/state: `expectedVersion` required
+- Machine metadata/daemon state: `expectedVersion` required
+- Artifacts: Header and body versioned independently
+- Key-value store: Per-key versioning
+
+Clients receive `version-mismatch` responses with current data for conflict resolution.
+
+### Monotonic Ordering
+`UpdatePayload.seq` provides per-user monotonic sequence numbers for consistent sync ordering across all clients.
+
+## Component Interaction Flow
+
+### Session Creation and Message Flow
+
+```mermaid
+sequenceDiagram
+    participant CLI
+    participant Server
+    participant Mobile
+    participant Claude
+
+    Note over CLI: User runs Happy CLI
+    CLI->>CLI: Encrypt metadata
+    CLI->>Server: POST /v1/sessions
+    Server->>Server: Store encrypted session
+    Server->>Mobile: WebSocket: new-session update
+    Mobile->>Mobile: Decrypt & display
+
+    Note over Mobile: User sends message
+    Mobile->>Mobile: Encrypt message
+    Mobile->>Server: WebSocket: message event
+    Server->>CLI: Forward encrypted message
+    CLI->>CLI: Decrypt message
+    CLI->>Claude: Execute via Claude SDK
+    Claude-->>CLI: Response
+    CLI->>CLI: Encrypt response
+    CLI->>Server: WebSocket: message event
+    Server->>Mobile: Forward encrypted response
+    Mobile->>Mobile: Decrypt & display
+```
+
+### Daemon Lifecycle and Machine Presence
+
+```mermaid
+sequenceDiagram
+    participant CLI as CLI (daemon start)
+    participant Daemon
+    participant Server
+    participant Mobile
+
+    CLI->>Daemon: Start daemon process
+    Daemon->>Daemon: Acquire lock file
+    Daemon->>Server: POST /v1/machines (register)
+    Server->>Mobile: WebSocket: new-machine update
+    Daemon->>Server: WebSocket: Connect (machine-scoped)
+    Server->>Mobile: Ephemeral: machine-activity (online)
+
+    loop Every 10s
+        Daemon->>Server: WebSocket: machine-alive
+    end
+
+    Note over Daemon: User stops daemon
+    Daemon->>Server: WebSocket: Disconnect
+    Server->>Mobile: Ephemeral: machine-activity (offline)
+```
+
+## Data Flow Patterns
+
+### Persistent Updates (Durable)
+Persistent updates include a monotonic `seq` number and are stored in the database:
+- `new-session`, `update-session`, `delete-session`
+- `new-message`
+- `new-machine`, `update-machine`
+- `new-artifact`, `update-artifact`, `delete-artifact`
+- `kv-batch-update`
+- `relationship-updated`, `new-feed-post`
+
+Clients can recover these after reconnection by syncing from their last known `seq`.
+
+### Ephemeral Events (Transient)
+Ephemeral events are not persisted and disappear on disconnect:
+- `activity`: Session active/inactive/thinking status
+- `machine-activity`: Daemon online/offline status
+- `usage`: Token usage reports
+
+<Tip>
+Ephemeral events reduce storage requirements for high-frequency presence data while maintaining responsive UI updates.
+</Tip>
+
+## Security Model
+
+### Authentication
+Challenge-response authentication using public key cryptography:
+1. Client generates or loads Ed25519 keypair
+2. Server issues random challenge
+3. Client signs challenge with private key
+4. Server verifies signature and issues Bearer token
+5. Token cached for fast verification
+
+### Encryption Variants
+
+**Legacy (NaCl secretbox)**
+- Algorithm: XSalsa20-Poly1305
+- 24-byte nonce + ciphertext + auth tag
+- Base64 encoded for transport
+
+**DataKey (AES-256-GCM)**
+- Per-session/machine data encryption keys
+- 1-byte version + 12-byte nonce + ciphertext + 16-byte auth tag
+- Keys wrapped using ephemeral keypair
+
+### Access Control
+Access keys enable cross-device session access:
+- Generated per session-machine pair
+- Encrypted with machine's public key
+- Grants daemon permission to control remote session
+
+## Storage Architecture
+
+### Database (Postgres + Prisma)
+```mermaid
+erDiagram
+    Account ||--o{ Session : owns
+    Account ||--o{ Machine : owns
+    Account ||--o{ Artifact : owns
+    Account ||--o{ UserKVStore : owns
+
+    Session ||--o{ SessionMessage : contains
+    Session ||--o{ AccessKey : grants
+    Machine ||--o{ AccessKey : receives
+
+    Account {
+        string publicKey
+        string profile
+        int seq
+    }
+
+    Session {
+        string metadata
+        int metadataVersion
+        string agentState
+        int agentStateVersion
+        int seq
+    }
+
+    Machine {
+        string metadata
+        string daemonState
+        int seq
+    }
+```
+
+### Blob Storage (S3/MinIO)
+- User-uploaded assets (avatars)
+- Public URLs derived from `S3_PUBLIC_URL`
+
+### Caching (Redis)
+- Token verification cache
+- Presence debouncing
+- Future: Pub/sub for horizontal scaling
+
+## Observability
+
+### Metrics
+- Prometheus-style `/metrics` endpoint
+- HTTP request counters and duration histograms
+- WebSocket connection gauges and event counters
+
+### Health Checks
+- `/health` endpoint verifies database connectivity
+- Daemon control server provides status endpoint
+
+### Logging
+- CLI: File-based logs in `~/.happy/logs/` (avoids terminal interference)
+- Server: Structured logging with module tags
+- Timestamps: Local time for correlation
+
+## Deployment Architecture
+
+Happy Server is designed for containerized deployment:
+- Multi-stage Docker build (builder + runner)
+- Runtime dependencies: FFmpeg, Python3
+- Horizontal scaling ready (with Redis pub/sub)
+- Health checks for orchestration
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="CLI Architecture" icon="terminal" href="/architecture/cli">
+    Deep dive into CLI components, daemon lifecycle, and API clients
+  </Card>
+  <Card title="Backend Architecture" icon="server" href="/architecture/backend">
+    Server-side architecture, event routing, and data persistence
+  </Card>
+  <Card title="Encryption" icon="lock" href="/architecture/encryption">
+    Detailed encryption implementation and data encoding
+  </Card>
+  <Card title="Protocol" icon="network-wired" href="/architecture/protocol">
+    WebSocket protocol, HTTP endpoints, and message formats
+  </Card>
+</CardGroup>

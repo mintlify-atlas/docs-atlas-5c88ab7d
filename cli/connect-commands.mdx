@@ -1,0 +1,396 @@
+---
+title: Connect Commands
+description: Manage AI vendor API keys and OAuth authentication
+---
+
+# Connect Commands
+
+Connect and manage AI vendor API keys securely in Happy cloud. API keys are encrypted and stored server-side, enabling you to use AI services through Happy without exposing credentials locally.
+
+<Info>
+  You must be authenticated with Happy first. Run `happy auth login` if you haven't already.
+</Info>
+
+## happy connect
+
+Manage AI vendor authentication and API key connections.
+
+```bash
+happy connect <vendor>
+```
+
+**Supported vendors:**
+- `gemini` - Google Gemini (OAuth)
+- `codex` - OpenAI Codex (OAuth)
+- `claude` - Anthropic Claude (OAuth)
+
+---
+
+## happy connect gemini
+
+Authenticate with Google for Gemini access.
+
+```bash
+happy connect gemini
+```
+
+**Authentication flow:**
+1. Opens browser for Google OAuth authentication
+2. User authorizes Happy to access Gemini API
+3. Receives OAuth tokens (access token, refresh token, ID token)
+4. Stores encrypted tokens in Happy cloud
+5. Updates local Gemini credentials at `~/.gemini/oauth_creds.json`
+
+### Personal vs Workspace Accounts
+
+**Personal Gmail accounts:**
+Work out of the box - no additional configuration needed.
+
+```bash
+happy connect gemini
+happy gemini
+```
+
+**Google Workspace accounts:**
+Require a Google Cloud Project ID. See [Google Cloud Project setup](#google-cloud-project-setup).
+
+### Examples
+
+```bash
+# First-time authentication
+happy connect gemini
+
+# After authentication, start Gemini
+happy gemini
+```
+
+**Output:**
+```
+🔌 Connecting Gemini to Happy cloud
+
+🚀 Registering Gemini token with server
+✅ Gemini token registered with server
+  Updated local credentials: /Users/john/.gemini/oauth_creds.json
+```
+
+---
+
+## happy connect codex
+
+Authenticate with OpenAI for Codex access.
+
+```bash
+happy connect codex
+```
+
+**Authentication flow:**
+1. Opens browser for OpenAI OAuth authentication
+2. User authorizes Happy to access OpenAI API
+3. Receives OAuth tokens
+4. Stores encrypted tokens in Happy cloud
+
+### Examples
+
+```bash
+# Authenticate with OpenAI
+happy connect codex
+
+# After authentication, start Codex
+happy codex
+```
+
+**Output:**
+```
+🔌 Connecting Codex to Happy cloud
+
+🚀 Registering Codex token with server
+✅ Codex token registered with server
+```
+
+---
+
+## happy connect claude
+
+Authenticate with Anthropic for Claude access.
+
+```bash
+happy connect claude
+```
+
+**Authentication flow:**
+1. Opens browser for Anthropic OAuth authentication
+2. User authorizes Happy to access Anthropic API
+3. Receives OAuth tokens
+4. Stores encrypted tokens in Happy cloud
+
+<Note>
+  This is for storing Anthropic API credentials in Happy cloud. For running Claude Code locally with Happy, you need the Claude CLI installed and authenticated separately.
+</Note>
+
+### Examples
+
+```bash
+# Authenticate with Anthropic
+happy connect claude
+```
+
+**Output:**
+```
+🔌 Connecting Anthropic to Happy cloud
+
+🚀 Registering Anthropic token with server
+✅ Anthropic token registered with server
+```
+
+---
+
+## happy connect status
+
+Show connection status for all AI vendors.
+
+```bash
+happy connect status
+```
+
+**Displays:**
+- Connection status for each vendor
+- Authenticated email/account
+- Token expiration status
+
+### Examples
+
+```bash
+happy connect status
+```
+
+**Sample output:**
+```
+🔌 Connection Status
+
+  ✓  Google Gemini: connected (user@gmail.com)
+  ✓  OpenAI Codex: connected (user@example.com)
+  ○  Anthropic Claude: not connected
+
+To connect a vendor, run: happy connect <vendor>
+Example: happy connect gemini
+```
+
+**With expired token:**
+```
+🔌 Connection Status
+
+  ⚠️  Google Gemini: expired (user@gmail.com)
+  ✓  OpenAI Codex: connected (user@example.com)
+  ○  Anthropic Claude: not connected
+```
+
+---
+
+## happy connect help
+
+Show connect command help.
+
+```bash
+happy connect help
+happy connect --help
+happy connect -h
+happy connect
+```
+
+All forms display the connect command help text.
+
+---
+
+## Google Cloud Project Setup
+
+Google Workspace accounts require a Google Cloud Project for Gemini access.
+
+### Why is this needed?
+
+Google Workspace (organization) accounts have different API authentication requirements than personal Gmail accounts. A Google Cloud Project provides the necessary API access and billing configuration.
+
+### Setup Steps
+
+1. **Create a Google Cloud Project**
+   - Go to [Google Cloud Console](https://console.cloud.google.com/)
+   - Click "Select a project" → "New Project"
+   - Enter a project name and click "Create"
+
+2. **Enable the Gemini API**
+   - In your project, go to "APIs & Services" → "Library"
+   - Search for "Gemini API" or "Generative Language API"
+   - Click "Enable"
+
+3. **Configure Happy with your Project ID**
+   
+   **Option 1: Use Happy command**
+   ```bash
+   happy gemini project set your-project-id
+   ```
+   
+   **Option 2: Use environment variable**
+   ```bash
+   export GOOGLE_CLOUD_PROJECT=your-project-id
+   happy gemini
+   ```
+
+4. **Authenticate**
+   ```bash
+   happy connect gemini
+   ```
+
+### Project ID Management
+
+```bash
+# Set project ID
+happy gemini project set my-project-id
+
+# View current project ID
+happy gemini project get
+
+# Show project help
+happy gemini project
+```
+
+**Configuration storage:**
+- Project ID is saved to `~/.gemini/config.json`
+- Can be linked to specific Google account
+- Can also be set globally (applies to all accounts)
+
+### Troubleshooting
+
+If you see "Authentication required" error:
+
+```bash
+# Check current project configuration
+happy gemini project get
+
+# Set your project ID
+happy gemini project set your-project-id
+
+# Re-authenticate
+happy connect gemini
+```
+
+**Official guide:** [https://goo.gle/gemini-cli-auth-docs#workspace-gca](https://goo.gle/gemini-cli-auth-docs#workspace-gca)
+
+---
+
+## Data Storage
+
+### Server-Side (Encrypted)
+
+All OAuth tokens are encrypted and stored in Happy cloud:
+- Access tokens
+- Refresh tokens
+- ID tokens
+- Token expiration times
+
+Tokens are encrypted using your machine's derived key before transmission.
+
+### Local Files
+
+#### Gemini Credentials
+
+<ParamField path="~/.gemini/oauth_creds.json" type="file">
+  Gemini OAuth credentials (access token, refresh token, ID token)
+  
+  Automatically updated when you run `happy connect gemini`
+</ParamField>
+
+<ParamField path="~/.gemini/config.json" type="file">
+  Gemini configuration (model, Google Cloud Project)
+  
+  Created by `happy gemini model set` and `happy gemini project set`
+</ParamField>
+
+#### Alternative Config Locations
+
+Gemini CLI also checks:
+- `~/.config/gemini/config.json`
+- `~/.config/gemini/oauth_creds.json`
+
+---
+
+## Environment Variables
+
+<ParamField path="GOOGLE_CLOUD_PROJECT" type="string">
+  Google Cloud Project ID for Workspace accounts
+  
+  Alternative to `happy gemini project set`
+  
+  Example:
+  ```bash
+  GOOGLE_CLOUD_PROJECT=my-project-id happy gemini
+  ```
+</ParamField>
+
+<ParamField path="GEMINI_MODEL" type="string">
+  Override default Gemini model
+  
+  Values: `gemini-2.5-pro`, `gemini-2.5-flash`, `gemini-2.5-flash-lite`
+  
+  Example:
+  ```bash
+  GEMINI_MODEL=gemini-2.5-flash happy gemini
+  ```
+</ParamField>
+
+---
+
+## Managing Connections
+
+### Re-authenticating
+
+To refresh or change credentials:
+
+```bash
+# Re-run connect command for the vendor
+happy connect gemini
+```
+
+This will re-authenticate and update stored tokens.
+
+### Revoking Access
+
+**Via Happy Web App:**
+1. Visit [app.happy.engineering](https://app.happy.engineering)
+2. Navigate to API Keys / Connections
+3. Revoke access for specific vendor
+
+**Via Vendor OAuth Settings:**
+- Google: [myaccount.google.com/permissions](https://myaccount.google.com/permissions)
+- OpenAI: Account settings → Authorized applications
+- Anthropic: Account settings → OAuth applications
+
+---
+
+## Security & Privacy
+
+<Info>
+  **End-to-End Encryption**: All tokens are encrypted on your machine before being sent to Happy cloud. The server cannot decrypt your credentials.
+</Info>
+
+**Security features:**
+- OAuth tokens encrypted with your machine's derived key
+- Tokens never stored in plain text on server
+- Automatic token refresh for expired credentials
+- Per-machine encryption (revoking one machine doesn't affect others)
+
+**What Happy can access:**
+- Encrypted token blobs (cannot be decrypted by server)
+- Token metadata (vendor, expiration times)
+- Your authentication status
+
+**What Happy cannot access:**
+- Decrypted API keys or OAuth tokens
+- API requests to AI vendors (direct connection from your machine)
+- AI model responses (remain local)
+
+---
+
+## Related Commands
+
+- [Authentication Commands](/cli/auth-commands) - Login to Happy first
+- [Main Commands](/cli/main-commands) - Use AI agents after connecting vendors
+- [Gemini Project Commands](/cli/main-commands#google-cloud-project-management) - Configure Google Cloud Project

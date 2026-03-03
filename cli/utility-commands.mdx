@@ -1,0 +1,681 @@
+---
+title: Utility Commands
+description: Diagnostic tools, notifications, and sandbox management
+---
+
+# Utility Commands
+
+Utility commands for diagnostics, troubleshooting, push notifications, and sandbox configuration.
+
+---
+
+## happy doctor
+
+Comprehensive system diagnostics and troubleshooting for Happy CLI.
+
+```bash
+happy doctor
+```
+
+**Displays:**
+- Happy CLI version and platform information
+- Node.js version
+- Daemon spawn diagnostics (paths, file existence)
+- Configuration (server URL, data directories)
+- Environment variables (`HAPPY_*`, `DEBUG`, `NODE_ENV`)
+- Settings file contents
+- Authentication status
+- Daemon status (PID, version, start time)
+- Daemon state file contents
+- All Happy CLI processes (grouped by type)
+- Log file locations
+
+### Examples
+
+```bash
+# Run full diagnostics
+happy doctor
+```
+
+**Sample output:**
+```
+🩺 Happy CLI Doctor
+
+📋 Basic Information
+Happy CLI Version: 0.9.0
+Platform: darwin arm64
+Node.js Version: v20.10.0
+
+🔧 Daemon Spawn Diagnostics
+Project Root: /usr/local/lib/node_modules/happy-coder
+Wrapper Script: /usr/local/lib/node_modules/happy-coder/bin/happy.mjs
+CLI Entrypoint: /usr/local/lib/node_modules/happy-coder/dist/index.mjs
+Wrapper Exists: ✓ Yes
+CLI Exists: ✓ Yes
+
+⚙️  Configuration
+Happy Home: /Users/john/.happy
+Server URL: https://api.cluster-fluster.com
+Logs Dir: /Users/john/.happy/logs
+
+🌍 Environment Variables
+HAPPY_HOME_DIR: not set
+HAPPY_SERVER_URL: not set
+DANGEROUSLY_LOG_TO_SERVER: not set
+DEBUG: not set
+NODE_ENV: not set
+
+📄 Settings (settings.json):
+{
+  "machineId": "machine-uuid-123",
+  "chromeMode": false,
+  "sandboxConfig": {
+    "enabled": true,
+    "workspaceRoot": "~/Developer",
+    "sessionIsolation": "workspace",
+    "networkMode": "allowed"
+  }
+}
+
+🔐 Authentication
+✓ Authenticated (credentials found)
+
+🤖 Daemon Status
+✓ Daemon is running
+  PID: 12345
+  Started: 3/3/2026, 10:30:15 AM
+  CLI Version: 0.9.0
+  HTTP Port: 50097
+
+📄 Daemon State:
+Location: /Users/john/.happy/daemon.state.json
+{
+  "pid": 12345,
+  "httpPort": 50097,
+  "startTime": "3/3/2026, 10:30:15 AM",
+  "startedWithCliVersion": "0.9.0"
+}
+
+🔍 All Happy CLI Processes
+
+📍 Current Process:
+  12400: node /usr/local/lib/node_modules/happy-coder/bin/happy.mjs doctor
+
+🤖 Daemon:
+  12345: node /usr/local/lib/node_modules/happy-coder/bin/happy.mjs daemon start-sync
+
+👤 User Sessions:
+  12350: node /usr/local/lib/node_modules/happy-coder/bin/happy.mjs
+```
+
+---
+
+## happy doctor clean
+
+Kill all runaway Happy processes.
+
+```bash
+happy doctor clean
+```
+
+**Behavior:**
+1. Finds all Happy-related processes (excluding current doctor process)
+2. Identifies likely runaway processes:
+   - Daemon version check processes (stuck)
+   - Old daemon instances
+   - Orphaned sessions
+3. Sends SIGTERM to each process
+4. Waits 1 second
+5. Sends SIGKILL to processes still alive
+
+<Warning>
+  This will terminate ALL Happy processes including:
+  - The daemon
+  - Active coding sessions
+  - Any background processes
+  
+  Use with caution. You will lose unsaved work in active sessions.
+</Warning>
+
+### Examples
+
+```bash
+happy doctor clean
+```
+
+**Output:**
+```
+Cleaned up 5 runaway processes
+```
+
+**If errors occur:**
+```
+Cleaned up 3 runaway processes
+Errors:
+  Failed to kill process 12345: Process does not exist
+```
+
+---
+
+## happy notify
+
+Send push notification to your connected mobile devices.
+
+```bash
+happy notify -p <message> [-t <title>]
+```
+
+Useful for:
+- Long-running script completion alerts
+- Build/deployment notifications
+- Custom workflow alerts
+- Testing push notification setup
+
+### Options
+
+<ParamField path="-p" type="string" required>
+  Notification message text
+  
+  Example: `"Build complete!"`
+</ParamField>
+
+<ParamField path="-t" type="string">
+  Notification title (optional)
+  
+  Default: `"Happy"`
+  
+  Example: `"Deployment Status"`
+</ParamField>
+
+<ParamField path="-h, --help" type="flag">
+  Show notify command help
+</ParamField>
+
+### Examples
+
+```bash
+# Basic notification with default title
+happy notify -p "Deployment complete!"
+
+# Notification with custom title
+happy notify -p "System update complete" -t "Server Status"
+
+# Alert when long-running command finishes
+npm run build && happy notify -p "Build finished" -t "Build Status"
+
+# Database backup notification
+pg_dump mydb > backup.sql && happy notify -p "Database backed up successfully"
+
+# Multi-line notification
+happy notify -t "Alert" -p "Database connection restored"
+```
+
+**Output:**
+```
+📱 Sending push notification...
+✓ Push notification sent successfully!
+  Title: Server Status
+  Message: System update complete
+  Check your mobile device for the notification.
+```
+
+### Requirements
+
+<Info>
+  You must be authenticated with Happy and have at least one mobile device connected. Run `happy auth login` and scan the QR code with the Happy mobile app first.
+</Info>
+
+**If not authenticated:**
+```
+Error: Not authenticated. Please run "happy auth login" first.
+```
+
+---
+
+## happy sandbox
+
+Configure and manage OS-level sandboxing for Happy sessions.
+
+```bash
+happy sandbox <subcommand>
+```
+
+Sandbox provides security restrictions for AI coding agents:
+- File system access control
+- Network access control
+- Working directory isolation
+
+---
+
+## happy sandbox configure
+
+Interactive sandbox configuration wizard.
+
+```bash
+happy sandbox configure
+```
+
+**Configuration options:**
+
+1. **Scope Mode**
+   - `workspace` - Full workspace root directory access
+   - `per-project` - Only current project directory (strict isolation)
+
+2. **Workspace Root** (if workspace mode)
+   - Auto-detects: `~/Developer`, `~/Develop`, `~/Workspace`
+   - Allows custom path
+
+3. **Network Mode**
+   - `allowed` - Allow all network access (default)
+   - `blocked` - Block all network access (most secure)
+
+4. **Localhost Binding**
+   - Allow/deny binding to localhost ports (for dev servers)
+
+### Examples
+
+```bash
+happy sandbox configure
+```
+
+**Interactive prompts:**
+```
+? How should file access be scoped?
+  ❯ workspace - Full workspace root directory
+    per-project - Only current project directory
+
+? Pick your workspace root directory
+  ❯ ~/Developer
+    ~/Workspace (suggested)
+    ~/Develop (suggested)
+
+? How should network access be handled?
+  ❯ allowed - Allow all network access (default)
+    blocked - Block all network access (most secure)
+
+? Allow binding to localhost ports? (for dev servers) (Y/n)
+```
+
+**Configuration summary:**
+```
+Sandbox configuration summary:
+{
+  "enabled": true,
+  "workspaceRoot": "~/Developer",
+  "sessionIsolation": "workspace",
+  "customWritePaths": [],
+  "denyReadPaths": ["~/.ssh", "~/.aws", "~/.gnupg"],
+  "extraWritePaths": ["/tmp"],
+  "denyWritePaths": [".env"],
+  "networkMode": "allowed",
+  "allowedDomains": [],
+  "deniedDomains": [],
+  "allowLocalBinding": true
+}
+
+? Save and enable this sandbox configuration? (Y/n)
+```
+
+**After saving:**
+```
+Sandbox configuration saved and enabled.
+Use --no-sandbox to bypass sandboxing for a single session.
+```
+
+---
+
+## happy sandbox status
+
+Show current sandbox configuration.
+
+```bash
+happy sandbox status
+```
+
+**Output:**
+```
+Sandbox status
+Enabled: yes
+Scope: workspace
+Workspace root: ~/Developer
+Network mode: allowed
+Allow localhost binding: yes
+```
+
+**If not configured:**
+```
+Sandbox is not configured. Run `happy sandbox configure`.
+```
+
+---
+
+## happy sandbox disable
+
+Disable sandboxing globally.
+
+```bash
+happy sandbox disable
+```
+
+**Behavior:**
+- Sets `enabled: false` in sandbox configuration
+- Retains other settings (can re-enable later)
+- Does not affect currently running sessions
+
+**Output:**
+```
+Sandbox disabled.
+```
+
+---
+
+## happy sandbox help
+
+Show sandbox command help.
+
+```bash
+happy sandbox help
+happy sandbox --help
+happy sandbox -h
+happy sandbox
+```
+
+---
+
+## Sandbox Configuration Details
+
+### Storage Location
+
+Sandbox configuration is stored in settings file:
+
+**File:** `~/.happy/settings.json` (or `$HAPPY_HOME_DIR/settings.json`)
+
+**Schema:**
+```json
+{
+  "sandboxConfig": {
+    "enabled": true,
+    "workspaceRoot": "~/Developer",
+    "sessionIsolation": "workspace",
+    "customWritePaths": [],
+    "denyReadPaths": ["~/.ssh", "~/.aws", "~/.gnupg"],
+    "extraWritePaths": ["/tmp"],
+    "denyWritePaths": [".env"],
+    "networkMode": "allowed",
+    "allowedDomains": [],
+    "deniedDomains": [],
+    "allowLocalBinding": true
+  }
+}
+```
+
+### Access Control
+
+**Default denied read paths:**
+- `~/.ssh` - SSH keys
+- `~/.aws` - AWS credentials
+- `~/.gnupg` - GPG keys
+
+**Default extra write paths:**
+- `/tmp` - Temporary files
+
+**Default denied write paths:**
+- `.env` - Environment files with secrets
+
+### Session Isolation Modes
+
+<ParamField path="workspace" type="string">
+  **Workspace mode**: Agent can access entire workspace root
+  
+  Example: If workspace root is `~/Developer`, agent can access any file under `~/Developer/`
+  
+  Use case: General development with multiple projects
+</ParamField>
+
+<ParamField path="strict" type="string">
+  **Strict mode**: Agent can only access current project directory
+  
+  Example: If you run `happy` from `~/Developer/myapp`, agent can only access `~/Developer/myapp/`
+  
+  Use case: Working with untrusted code or maximum isolation
+</ParamField>
+
+### Network Control
+
+<ParamField path="allowed" type="string">
+  **Allowed mode**: All network access permitted
+  
+  Default and recommended for normal development
+</ParamField>
+
+<ParamField path="blocked" type="string">
+  **Blocked mode**: All network access denied
+  
+  Use case: Maximum security, offline development, preventing data exfiltration
+  
+  Note: Localhost binding can still be allowed separately
+</ParamField>
+
+### Per-Session Override
+
+Disable sandbox for a single session without changing global config:
+
+```bash
+happy --no-sandbox
+happy gemini --no-sandbox
+happy codex --no-sandbox
+```
+
+---
+
+## Environment Variables Reference
+
+### Happy Configuration
+
+<ParamField path="HAPPY_SERVER_URL" type="string">
+  Custom Happy server URL
+  
+  Default: `https://api.cluster-fluster.com`
+  
+  Example:
+  ```bash
+  export HAPPY_SERVER_URL=http://localhost:3005
+  happy
+  ```
+</ParamField>
+
+<ParamField path="HAPPY_WEBAPP_URL" type="string">
+  Custom Happy web app URL
+  
+  Default: `https://app.happy.engineering`
+  
+  Example:
+  ```bash
+  export HAPPY_WEBAPP_URL=http://localhost:3000
+  ```
+</ParamField>
+
+<ParamField path="HAPPY_HOME_DIR" type="string">
+  Custom directory for Happy data
+  
+  Default: `~/.happy`
+  
+  Supports `~` expansion
+  
+  Example:
+  ```bash
+  export HAPPY_HOME_DIR=~/my-custom-happy-dir
+  happy auth login
+  ```
+</ParamField>
+
+<ParamField path="HAPPY_DISABLE_CAFFEINATE" type="boolean">
+  Disable macOS sleep prevention during sessions
+  
+  Values: `true`, `1`, `yes`
+  
+  Default: not set (sleep prevention enabled on macOS)
+  
+  Example:
+  ```bash
+  export HAPPY_DISABLE_CAFFEINATE=true
+  happy
+  ```
+</ParamField>
+
+<ParamField path="HAPPY_EXPERIMENTAL" type="boolean">
+  Enable experimental features
+  
+  Values: `true`, `1`, `yes`
+  
+  Default: not set
+  
+  Example:
+  ```bash
+  export HAPPY_EXPERIMENTAL=true
+  happy
+  ```
+</ParamField>
+
+<ParamField path="HAPPY_VARIANT" type="string">
+  Variant identifier for development
+  
+  Values: `stable`, `dev`
+  
+  Default: `stable`
+  
+  Shows visual indicator when set to `dev`
+  
+  Example:
+  ```bash
+  export HAPPY_VARIANT=dev
+  export HAPPY_HOME_DIR=~/.happy-dev
+  ```
+</ParamField>
+
+### Daemon Configuration
+
+<ParamField path="HAPPY_DAEMON_HEARTBEAT_INTERVAL" type="number">
+  Heartbeat interval in milliseconds
+  
+  Default: `60000` (60 seconds)
+  
+  Example:
+  ```bash
+  export HAPPY_DAEMON_HEARTBEAT_INTERVAL=30000
+  happy daemon start
+  ```
+</ParamField>
+
+<ParamField path="HAPPY_DAEMON_HTTP_TIMEOUT" type="number">
+  HTTP request timeout in milliseconds
+  
+  Default: `10000` (10 seconds)
+  
+  Example:
+  ```bash
+  export HAPPY_DAEMON_HTTP_TIMEOUT=20000
+  happy daemon stop
+  ```
+</ParamField>
+
+### AI Vendor Configuration
+
+<ParamField path="GEMINI_MODEL" type="string">
+  Override default Gemini model
+  
+  Values: `gemini-2.5-pro`, `gemini-2.5-flash`, `gemini-2.5-flash-lite`
+  
+  Example:
+  ```bash
+  export GEMINI_MODEL=gemini-2.5-flash
+  happy gemini
+  ```
+</ParamField>
+
+<ParamField path="GOOGLE_CLOUD_PROJECT" type="string">
+  Google Cloud Project ID for Workspace accounts
+  
+  Alternative to `happy gemini project set`
+  
+  Example:
+  ```bash
+  export GOOGLE_CLOUD_PROJECT=my-project-id
+  happy gemini
+  ```
+</ParamField>
+
+<ParamField path="ANTHROPIC_BASE_URL" type="string">
+  Custom API endpoint for Claude Code
+  
+  Used via `--claude-env` flag
+  
+  Example:
+  ```bash
+  happy --claude-env ANTHROPIC_BASE_URL=http://127.0.0.1:3456
+  ```
+</ParamField>
+
+### Development & Debugging
+
+<ParamField path="DEBUG" type="string">
+  Enable debug logging
+  
+  Example:
+  ```bash
+  export DEBUG=*
+  happy
+  ```
+</ParamField>
+
+<ParamField path="NODE_ENV" type="string">
+  Node.js environment mode
+  
+  Values: `development`, `production`
+  
+  Example:
+  ```bash
+  export NODE_ENV=development
+  ```
+</ParamField>
+
+<ParamField path="DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING" type="string">
+  Enable server-side logging for debugging
+  
+  <Warning>Security risk: sends logs to server</Warning>
+  
+  Example:
+  ```bash
+  export DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING=true
+  ```
+</ParamField>
+
+---
+
+## Log Files
+
+All log files are stored in the logs directory:
+
+**Location:** `~/.happy/logs/` (or `$HAPPY_HOME_DIR/logs/`)
+
+**File naming:**
+- Daemon logs: `YYYY-MM-DD-HH-MM-SS-daemon.log`
+- Session logs: `YYYY-MM-DD-HH-MM-SS-session.log`
+
+**View latest daemon log:**
+```bash
+tail -f $(happy daemon logs)
+```
+
+**List all logs:**
+```bash
+ls -lt ~/.happy/logs/
+```
+
+---
+
+## Related Commands
+
+- [Daemon Commands](/cli/daemon-commands) - Specific daemon management
+- [Main Commands](/cli/main-commands) - Running sessions
+- [Authentication Commands](/cli/auth-commands) - Required before using Happy

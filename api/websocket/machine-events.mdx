@@ -1,0 +1,1081 @@
+---
+title: "Machine Events"
+description: "Machine-scoped WebSocket events, daemon heartbeats, and RPC"
+---
+
+## Overview
+
+Machine-scoped connections are used by daemon processes to maintain presence, update machine state, and handle RPC calls from mobile/web clients. Each machine represents a physical or virtual host running the Happy CLI daemon.
+
+**Connection type**: `machine-scoped`
+
+**Required auth**: `machineId` in handshake
+
+**Source**: `packages/happy-cli/src/api/apiMachine.ts`
+
+## Client → Server Events
+
+### machine-alive
+
+Heartbeat event to mark machine as online and active.
+
+**Event**: `machine-alive`
+
+**Payload**:
+
+<ParamField path="machineId" type="string" required>
+  Machine ID
+</ParamField>
+
+<ParamField path="time" type="number" required>
+  Unix timestamp (milliseconds) of heartbeat
+</ParamField>
+
+**Response**: None (fire-and-forget)
+
+**Example**:
+
+```typescript
+setInterval(() => {
+  socket.emit('machine-alive', {
+    machineId: 'machine-uuid',
+    time: Date.now()
+  });
+}, 20000);
+```
+
+**Server behavior**:
+
+1. Validates machine ownership
+2. Updates machine `lastActiveAt` timestamp (throttled to avoid excessive DB writes)
+3. Sets machine `active` to `true`
+4. Emits `machine-activity` ephemeral event to user-scoped connections
+5. Ignores timestamps more than 10 minutes old or in the future
+
+**Recommended interval**: 20 seconds
+
+**Use `volatile` flag**: No - daemon presence is critical
+
+**Source**: `packages/happy-server/sources/app/api/socket/machineUpdateHandler.ts:11-51`, `packages/happy-cli/src/api/apiMachine.ts:299-312`
+
+---
+
+### machine-update-metadata
+
+Update machine metadata with optimistic concurrency control.
+
+**Event**: `machine-update-metadata`
+
+**Payload**:
+
+<ParamField path="machineId" type="string" required>
+  Machine ID
+</ParamField>
+
+<ParamField path="metadata" type="string" required>
+  Base64-encoded encrypted metadata
+</ParamField>
+
+<ParamField path="expectedVersion" type="number" required>
+  Current metadata version number (for optimistic locking)
+</ParamField>
+
+**Response** (via callback):
+
+<ResponseField name="result" type="string" required>
+  One of: `success`, `version-mismatch`, `error`
+</ResponseField>
+
+<ResponseField name="version" type="number">
+  New version number (on success) or current version (on mismatch)
+</ResponseField>
+
+<ResponseField name="metadata" type="string">
+  Encrypted metadata (echoed on success, current on mismatch)
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Error message (only on error)
+</ResponseField>
+
+**Example**:
+
+```typescript
+const response = await socket.emitWithAck('machine-update-metadata', {
+  machineId: 'machine-uuid',
+  metadata: 'base64-encrypted-metadata',
+  expectedVersion: 3
+});
+
+if (response.result === 'success') {
+  console.log('Updated to version', response.version);
+} else if (response.result === 'version-mismatch') {
+  console.log('Conflict! Server is at version', response.version);
+}
+```
+
+**Machine metadata contents** (decrypted):
+
+<ResponseField name="host" type="string" required>
+  Hostname
+</ResponseField>
+
+<ResponseField name="platform" type="string" required>
+  Platform identifier (e.g., `darwin`, `linux`, `win32`)
+</ResponseField>
+
+<ResponseField name="happyCliVersion" type="string" required>
+  Happy CLI version string
+</ResponseField>
+
+<ResponseField name="homeDir" type="string" required>
+  User home directory path
+</ResponseField>
+
+<ResponseField name="happyHomeDir" type="string" required>
+  Happy home directory path (e.g., `~/.happy`)
+</ResponseField>
+
+<ResponseField name="happyLibDir" type="string" required>
+  Happy library directory path
+</ResponseField>
+
+See `packages/happy-cli/src/api/types.ts:130-137` for schema.
+
+**Server behavior**:
+
+1. Validates machine ownership
+2. Atomically updates metadata only if `metadataVersion === expectedVersion`
+3. Increments version to `expectedVersion + 1`
+4. Emits `update-machine` update event to machine-scoped connections
+5. Returns version mismatch if concurrent update occurred
+
+**Note**: Metadata updates do NOT update `active` or `lastActiveAt` - use `machine-alive` for presence.
+
+**Source**: `packages/happy-server/sources/app/api/socket/machineUpdateHandler.ts:54-145`, `packages/happy-cli/src/api/apiMachine.ts:164-186`
+
+---
+
+### machine-update-state
+
+Update daemon state (runtime information) with optimistic concurrency control.
+
+**Event**: `machine-update-state`
+
+**Payload**:
+
+<ParamField path="machineId" type="string" required>
+  Machine ID
+</ParamField>
+
+<ParamField path="daemonState" type="string" required>
+  Base64-encoded encrypted daemon state
+</ParamField>
+
+<ParamField path="expectedVersion" type="number" required>
+  Current daemon state version number
+</ParamField>
+
+**Response** (via callback):
+
+<ResponseField name="result" type="string" required>
+  One of: `success`, `version-mismatch`, `error`
+</ResponseField>
+
+<ResponseField name="version" type="number">
+  New version number (on success) or current version (on mismatch)
+</ResponseField>
+
+<ResponseField name="daemonState" type="string">
+  Encrypted daemon state (echoed on success, current on mismatch)
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Error message (only on error)
+</ResponseField>
+
+**Example**:
+
+```typescript
+const response = await socket.emitWithAck('machine-update-state', {
+  machineId: 'machine-uuid',
+  daemonState: 'base64-encrypted-state',
+  expectedVersion: 8
+});
+
+if (response.result === 'success') {
+  console.log('State updated to version', response.version);
+}
+```
+
+**Daemon state contents** (decrypted):
+
+<ResponseField name="status" type="string" required>
+  Daemon status: `running` or `shutting-down`
+</ResponseField>
+
+<ResponseField name="pid" type="number">
+  Process ID of the daemon
+</ResponseField>
+
+<ResponseField name="httpPort" type="number">
+  HTTP server port (for local RPC)
+</ResponseField>
+
+<ResponseField name="startedAt" type="number">
+  Unix timestamp (milliseconds) when daemon started
+</ResponseField>
+
+<ResponseField name="shutdownRequestedAt" type="number">
+  Unix timestamp (milliseconds) when shutdown was requested
+</ResponseField>
+
+<ResponseField name="shutdownSource" type="string">
+  Shutdown source: `mobile-app`, `cli`, `os-signal`, `unknown`
+</ResponseField>
+
+See `packages/happy-cli/src/api/types.ts:144-158` for schema.
+
+**Server behavior**:
+
+1. Validates machine ownership
+2. Atomically updates daemon state only if `daemonStateVersion === expectedVersion`
+3. Increments version to `expectedVersion + 1`
+4. Sets machine `active` to `true` and updates `lastActiveAt`
+5. Emits `update-machine` update event to machine-scoped connections
+
+**Note**: Unlike metadata updates, daemon state updates also update machine presence.
+
+**Source**: `packages/happy-server/sources/app/api/socket/machineUpdateHandler.ts:148-241`, `packages/happy-cli/src/api/apiMachine.ts:192-214`
+
+---
+
+### ping
+
+Simple ping/pong for connection liveness check.
+
+**Event**: `ping`
+
+**Payload**: None
+
+**Response** (via callback): Empty object `{}`
+
+**Example**:
+
+```typescript
+const response = await socket.timeout(5000).emitWithAck('ping');
+console.log('Pong received');
+```
+
+**Source**: `packages/happy-server/sources/app/api/socket/pingHandler.ts`
+
+## Server → Client Events
+
+### update
+
+Persistent sync event with machine-related updates.
+
+**Event**: `update`
+
+**Payload**: See [Update Event Structure](/api/websocket/overview#update-events)
+
+**Body types** (discriminated by `body.t`):
+
+#### update-machine
+
+Machine metadata or daemon state changed.
+
+<ResponseField name="t" type="string" required>
+  `update-machine`
+</ResponseField>
+
+<ResponseField name="machineId" type="string" required>
+  Machine ID
+</ResponseField>
+
+<ResponseField name="metadata" type="object">
+  Metadata update (if metadata changed)
+  
+  <Expandable title="properties">
+    <ResponseField name="value" type="string">
+      Base64-encoded encrypted metadata
+    </ResponseField>
+    <ResponseField name="version" type="number">
+      New version number
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="daemonState" type="object">
+  Daemon state update (if state changed)
+  
+  <Expandable title="properties">
+    <ResponseField name="value" type="string">
+      Base64-encoded encrypted daemon state
+    </ResponseField>
+    <ResponseField name="version" type="number">
+      New version number
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="activeAt" type="number">
+  Unix timestamp (milliseconds) of last activity (if changed)
+</ResponseField>
+
+**Example**:
+
+```json
+{
+  "id": "upd_xyz789",
+  "seq": 100,
+  "body": {
+    "t": "update-machine",
+    "machineId": "machine-uuid",
+    "daemonState": {
+      "value": "base64-encrypted-state",
+      "version": 9
+    },
+    "activeAt": 1704067200000
+  },
+  "createdAt": 1704067200000
+}
+```
+
+**Source**: protocol.md:97-99, `packages/happy-cli/src/api/apiMachine.ts:268-288`
+
+---
+
+#### new-machine
+
+New machine registered (only received by user-scoped connections).
+
+<ResponseField name="t" type="string" required>
+  `new-machine`
+</ResponseField>
+
+<ResponseField name="machineId" type="string" required>
+  Machine UUID
+</ResponseField>
+
+<ResponseField name="seq" type="number" required>
+  Machine sequence number (0 for new machines)
+</ResponseField>
+
+<ResponseField name="metadata" type="string" required>
+  Base64-encoded encrypted metadata
+</ResponseField>
+
+<ResponseField name="metadataVersion" type="number" required>
+  Initial metadata version (1)
+</ResponseField>
+
+<ResponseField name="daemonState" type="string" required>
+  Base64-encoded encrypted daemon state
+</ResponseField>
+
+<ResponseField name="daemonStateVersion" type="number" required>
+  Initial daemon state version (1)
+</ResponseField>
+
+<ResponseField name="dataEncryptionKey" type="string" required>
+  Base64-encoded encryption key for machine data
+</ResponseField>
+
+<ResponseField name="active" type="boolean" required>
+  Machine active status
+</ResponseField>
+
+<ResponseField name="activeAt" type="number" required>
+  Unix timestamp (milliseconds) of last activity
+</ResponseField>
+
+<ResponseField name="createdAt" type="number" required>
+  Unix timestamp (milliseconds) when created
+</ResponseField>
+
+<ResponseField name="updatedAt" type="number" required>
+  Unix timestamp (milliseconds) when last updated
+</ResponseField>
+
+**Source**: protocol.md:95-96
+
+---
+
+### ephemeral
+
+Transient machine presence events.
+
+**Event**: `ephemeral`
+
+**Types**:
+
+#### machine-activity
+
+Machine online/offline status (only received by user-scoped connections).
+
+<ResponseField name="type" type="string" required>
+  `machine-activity`
+</ResponseField>
+
+<ResponseField name="id" type="string" required>
+  Machine ID
+</ResponseField>
+
+<ResponseField name="active" type="boolean" required>
+  Whether machine is active/online
+</ResponseField>
+
+<ResponseField name="activeAt" type="number" required>
+  Unix timestamp (milliseconds) of activity
+</ResponseField>
+
+**Example**:
+
+```json
+{
+  "type": "machine-activity",
+  "id": "machine-uuid",
+  "active": true,
+  "activeAt": 1704067200000
+}
+```
+
+**Source**: protocol.md:120
+
+---
+
+#### machine-status (deprecated)
+
+Legacy machine status event.
+
+<ResponseField name="type" type="string" required>
+  `machine-status`
+</ResponseField>
+
+<ResponseField name="machineId" type="string" required>
+  Machine ID
+</ResponseField>
+
+<ResponseField name="online" type="boolean" required>
+  Whether machine is online
+</ResponseField>
+
+<ResponseField name="timestamp" type="number" required>
+  Unix timestamp (milliseconds)
+</ResponseField>
+
+**Note**: Prefer using `machine-activity` instead.
+
+**Source**: protocol.md:122
+
+## RPC Mechanism
+
+Machine-scoped connections register RPC handlers that can be called by mobile/web clients. This enables remote control of the daemon (spawning sessions, stopping sessions, etc.).
+
+### RPC Events
+
+Machine connections use the same RPC events as session connections:
+
+- **`rpc-register`** - Register an RPC method handler
+- **`rpc-unregister`** - Unregister an RPC method handler
+- **`rpc-call`** - Call a registered RPC method
+- **`rpc-request`** - Receive an RPC call (server → client)
+- **`rpc-registered`** - Confirmation of registration
+- **`rpc-unregistered`** - Confirmation of unregistration
+- **`rpc-error`** - RPC operation error
+
+See [Session Events - RPC Events](/api/websocket/session-events#rpc-events) for detailed event documentation.
+
+**Source**: `packages/happy-server/sources/app/api/socket/rpcHandler.ts`, `packages/happy-cli/src/api/rpc/RpcHandlerManager.ts`
+
+## Machine RPC Methods
+
+These are the standard RPC methods implemented by machine-scoped connections:
+
+### spawn-happy-session
+
+Spawn a new Happy CLI session on the machine.
+
+**Method**: `spawn-happy-session`
+
+**Params** (decrypted):
+
+<ParamField path="directory" type="string" required>
+  Working directory path for the session
+</ParamField>
+
+<ParamField path="sessionId" type="string" required>
+  Session ID (pre-created via HTTP API)
+</ParamField>
+
+<ParamField path="machineId" type="string" required>
+  Machine ID
+</ParamField>
+
+<ParamField path="approvedNewDirectoryCreation" type="boolean">
+  Whether directory creation was pre-approved (if directory doesn't exist)
+</ParamField>
+
+<ParamField path="agent" type="string">
+  Agent type: `claude`, `codex`, etc.
+</ParamField>
+
+<ParamField path="token" type="string" required>
+  Auth token for the session
+</ParamField>
+
+<ParamField path="environmentVariables" type="object">
+  Environment variables to set for the session
+</ParamField>
+
+**Result** (decrypted):
+
+**Success**:
+
+```typescript
+{
+  type: 'success',
+  sessionId: string
+}
+```
+
+**Directory creation approval needed**:
+
+```typescript
+{
+  type: 'requestToApproveDirectoryCreation',
+  directory: string
+}
+```
+
+**Error**:
+
+Throws error with message.
+
+**Example**:
+
+```typescript
+const result = await rpcCall('spawn-happy-session', {
+  directory: '/home/user/my-project',
+  sessionId: 'session-uuid',
+  machineId: 'machine-uuid',
+  approvedNewDirectoryCreation: false,
+  agent: 'claude',
+  token: 'auth-token',
+  environmentVariables: {
+    CUSTOM_VAR: 'value'
+  }
+});
+
+if (result.type === 'success') {
+  console.log('Session spawned:', result.sessionId);
+} else if (result.type === 'requestToApproveDirectoryCreation') {
+  console.log('Directory does not exist:', result.directory);
+  // Ask user for approval, then retry with approvedNewDirectoryCreation: true
+}
+```
+
+**Source**: `packages/happy-cli/src/api/apiMachine.ts:103-126`, `packages/happy-cli/src/modules/common/registerCommonHandlers.ts`
+
+---
+
+### stop-session
+
+Stop a running session on the machine.
+
+**Method**: `stop-session`
+
+**Params** (decrypted):
+
+<ParamField path="sessionId" type="string" required>
+  Session ID to stop
+</ParamField>
+
+**Result** (decrypted):
+
+```typescript
+{
+  message: 'Session stopped'
+}
+```
+
+**Error**: Throws error if session not found or failed to stop.
+
+**Example**:
+
+```typescript
+const result = await rpcCall('stop-session', {
+  sessionId: 'session-uuid'
+});
+
+console.log(result.message);
+```
+
+**Source**: `packages/happy-cli/src/api/apiMachine.ts:129-143`
+
+---
+
+### stop-daemon
+
+Stop the daemon process.
+
+**Method**: `stop-daemon`
+
+**Params**: None
+
+**Result** (decrypted):
+
+```typescript
+{
+  message: 'Daemon stop request acknowledged, starting shutdown sequence...'
+}
+```
+
+**Example**:
+
+```typescript
+const result = await rpcCall('stop-daemon', {});
+console.log(result.message);
+// Daemon will begin graceful shutdown
+```
+
+**Server behavior**:
+
+1. Acknowledges stop request immediately
+2. Waits 100ms
+3. Initiates graceful shutdown sequence
+4. Daemon state updated to `shutting-down`
+5. All sessions terminated
+6. WebSocket connection closed
+
+**Source**: `packages/happy-cli/src/api/apiMachine.ts:146-156`
+
+---
+
+### Common File System RPC Methods
+
+Machine connections also register common file system RPC methods (same as session connections):
+
+- **`read-file`** - Read a file from disk
+- **`write-file`** - Write a file to disk
+- **`list-directory`** - List files in a directory
+
+See [Session Events - Common RPC Methods](/api/websocket/session-events#common-rpc-methods) for details.
+
+**Source**: `packages/happy-cli/src/modules/common/registerCommonHandlers.ts`
+
+## Event Flow Diagrams
+
+### Daemon Connection Lifecycle
+
+```mermaid
+sequenceDiagram
+    participant Daemon
+    participant Server
+    participant Mobile
+    
+    Daemon->>Server: connect (auth: machineId)
+    Server-->>Daemon: connect event
+    
+    Daemon->>Server: machine-update-state (status: 'running')
+    Server-->>Daemon: success
+    Server->>Mobile: update (update-machine)
+    
+    loop Every 20s
+        Daemon->>Server: machine-alive
+        Server->>Mobile: ephemeral (machine-activity)
+    end
+    
+    Note over Daemon: Shutdown initiated
+    Daemon->>Server: machine-update-state (status: 'shutting-down')
+    Server->>Mobile: update (update-machine)
+    Daemon->>Server: disconnect
+```
+
+### Remote Session Spawn Flow
+
+```mermaid
+sequenceDiagram
+    participant Mobile
+    participant Server
+    participant Daemon
+    
+    Daemon->>Server: rpc-register (method: 'spawn-happy-session')
+    Server-->>Daemon: rpc-registered
+    
+    Mobile->>Server: rpc-call (spawn-happy-session)
+    Server->>Daemon: rpc-request (params: {directory, sessionId, ...})
+    
+    alt Directory exists
+        Daemon->>Daemon: Spawn CLI process
+        Daemon-->>Server: {type: 'success', sessionId}
+        Server-->>Mobile: RPC result
+    else Directory missing
+        Daemon-->>Server: {type: 'requestToApproveDirectoryCreation'}
+        Server-->>Mobile: RPC result
+        Mobile->>Mobile: Show approval dialog
+        Mobile->>Server: rpc-call (approvedNewDirectoryCreation: true)
+        Server->>Daemon: rpc-request
+        Daemon->>Daemon: Create directory & spawn
+        Daemon-->>Server: {type: 'success', sessionId}
+        Server-->>Mobile: RPC result
+    end
+```
+
+### Daemon State Update Flow
+
+```mermaid
+sequenceDiagram
+    participant Daemon
+    participant Server
+    participant DB
+    participant Mobile
+    
+    Daemon->>Server: machine-update-state (expectedVersion: 5)
+    Server->>DB: Check version & update
+    DB-->>Server: Success, version: 6
+    Server-->>Daemon: success (version: 6)
+    Server->>Mobile: update (update-machine)
+    Server->>Daemon: update (update-machine)
+```
+
+### Machine Heartbeat Flow
+
+```mermaid
+sequenceDiagram
+    participant Daemon
+    participant Server
+    participant Mobile
+    
+    loop Every 20s
+        Daemon->>Server: machine-alive (time: now)
+        Server->>Server: Update lastActiveAt<br/>(throttled)
+        Server->>Mobile: ephemeral (machine-activity, active: true)
+        Note over Mobile: Shows "Machine online"
+    end
+    
+    Note over Daemon: Daemon stops
+    
+    Note over Server: Timeout (no heartbeat)
+    Server->>Mobile: ephemeral (machine-activity, active: false)
+    Note over Mobile: Shows "Machine offline"
+```
+
+## TypeScript Types
+
+### Machine Client Events
+
+```typescript
+// From packages/happy-cli/src/api/apiMachine.ts
+
+interface DaemonToServerEvents {
+  'machine-alive': (data: {
+    machineId: string;
+    time: number;
+  }) => void;
+  
+  'machine-update-metadata': (data: {
+    machineId: string;
+    metadata: string;
+    expectedVersion: number;
+  }, cb: (answer: {
+    result: 'error' | 'version-mismatch' | 'success';
+    version?: number;
+    metadata?: string;
+    message?: string;
+  }) => void) => void;
+  
+  'machine-update-state': (data: {
+    machineId: string;
+    daemonState: string;
+    expectedVersion: number;
+  }, cb: (answer: {
+    result: 'error' | 'version-mismatch' | 'success';
+    version?: number;
+    daemonState?: string;
+    message?: string;
+  }) => void) => void;
+  
+  'rpc-register': (data: { method: string }) => void;
+  'rpc-unregister': (data: { method: string }) => void;
+  'rpc-call': (data: {
+    method: string;
+    params: any;
+  }, callback: (response: {
+    ok: boolean;
+    result?: any;
+    error?: string;
+  }) => void) => void;
+}
+
+interface ServerToDaemonEvents {
+  update: (data: Update) => void;
+  'rpc-request': (data: {
+    method: string;
+    params: string;
+  }, callback: (response: string) => void) => void;
+  'rpc-registered': (data: { method: string }) => void;
+  'rpc-unregistered': (data: { method: string }) => void;
+  'rpc-error': (data: {
+    type: string;
+    error: string;
+  }) => void;
+  auth: (data: {
+    success: boolean;
+    user: string;
+  }) => void;
+  error: (data: { message: string }) => void;
+}
+```
+
+### Machine Metadata Type
+
+```typescript
+// From packages/happy-cli/src/api/types.ts
+
+interface MachineMetadata {
+  host: string;           // Hostname
+  platform: string;       // OS platform
+  happyCliVersion: string;// CLI version
+  homeDir: string;        // Home directory
+  happyHomeDir: string;   // Happy config dir
+  happyLibDir: string;    // Happy library dir
+}
+```
+
+### Daemon State Type
+
+```typescript
+// From packages/happy-cli/src/api/types.ts
+
+interface DaemonState {
+  status: 'running' | 'shutting-down';
+  pid?: number;                  // Process ID
+  httpPort?: number;             // Local RPC port
+  startedAt?: number;            // Unix timestamp (ms)
+  shutdownRequestedAt?: number;  // Unix timestamp (ms)
+  shutdownSource?: 'mobile-app' | 'cli' | 'os-signal' | 'unknown';
+}
+```
+
+## Best Practices
+
+### 1. Update State on Connection
+
+Always update daemon state immediately after connecting:
+
+```typescript
+socket.on('connect', async () => {
+  // Override previous state (daemon may have restarted)
+  await socket.emitWithAck('machine-update-state', {
+    machineId: machineId,
+    daemonState: encrypt({
+      status: 'running',
+      pid: process.pid,
+      httpPort: httpPort,
+      startedAt: Date.now()
+    }),
+    expectedVersion: currentVersion
+  });
+  
+  // Re-register RPC handlers
+  rpcHandlers.forEach(method => {
+    socket.emit('rpc-register', { method });
+  });
+});
+```
+
+**Source**: `packages/happy-cli/src/api/apiMachine.ts:233-253`
+
+### 2. Send Regular Heartbeats
+
+Maintain machine presence with consistent heartbeats:
+
+```typescript
+const heartbeat = setInterval(() => {
+  socket.emit('machine-alive', {
+    machineId: machineId,
+    time: Date.now()
+  });
+}, 20000);
+
+// Stop heartbeats on disconnect
+socket.on('disconnect', () => {
+  clearInterval(heartbeat);
+});
+```
+
+**Source**: `packages/happy-cli/src/api/apiMachine.ts:299-312`
+
+### 3. Handle Graceful Shutdown
+
+Update daemon state before shutting down:
+
+```typescript
+process.on('SIGTERM', async () => {
+  console.log('Shutdown signal received');
+  
+  // Update state to shutting-down
+  await socket.emitWithAck('machine-update-state', {
+    machineId: machineId,
+    daemonState: encrypt({
+      status: 'shutting-down',
+      shutdownRequestedAt: Date.now(),
+      shutdownSource: 'os-signal'
+    }),
+    expectedVersion: currentVersion
+  });
+  
+  // Stop all sessions
+  await stopAllSessions();
+  
+  // Close socket
+  socket.close();
+  
+  process.exit(0);
+});
+```
+
+**Source**: `packages/happy-cli/src/api/apiMachine.ts:322-329`
+
+### 4. Implement RPC Handlers Robustly
+
+RPC handlers should validate inputs and handle errors:
+
+```typescript
+rpcManager.registerHandler('spawn-happy-session', async (params) => {
+  // Validate required params
+  if (!params.directory) {
+    throw new Error('Directory is required');
+  }
+  
+  if (!params.sessionId) {
+    throw new Error('Session ID is required');
+  }
+  
+  // Check if directory exists
+  if (!fs.existsSync(params.directory)) {
+    if (!params.approvedNewDirectoryCreation) {
+      return {
+        type: 'requestToApproveDirectoryCreation',
+        directory: params.directory
+      };
+    }
+    
+    // Create directory
+    fs.mkdirSync(params.directory, { recursive: true });
+  }
+  
+  try {
+    // Spawn session process
+    const session = await spawnSession(params);
+    return {
+      type: 'success',
+      sessionId: session.id
+    };
+  } catch (error) {
+    throw new Error(`Failed to spawn session: ${error.message}`);
+  }
+});
+```
+
+**Source**: `packages/happy-cli/src/api/apiMachine.ts:103-126`
+
+### 5. Track Active Sessions
+
+Maintain a registry of active sessions for lifecycle management:
+
+```typescript
+const activeSessions = new Map<string, ChildProcess>();
+
+rpcManager.registerHandler('spawn-happy-session', async (params) => {
+  const process = spawnCliProcess(params);
+  activeSessions.set(params.sessionId, process);
+  
+  process.on('exit', () => {
+    activeSessions.delete(params.sessionId);
+  });
+  
+  return { type: 'success', sessionId: params.sessionId };
+});
+
+rpcManager.registerHandler('stop-session', (params) => {
+  const process = activeSessions.get(params.sessionId);
+  if (!process) {
+    throw new Error('Session not found');
+  }
+  
+  process.kill('SIGTERM');
+  activeSessions.delete(params.sessionId);
+  
+  return { message: 'Session stopped' };
+});
+```
+
+## Monitoring and Debugging
+
+### Check Machine Status
+
+Use the HTTP API to check machine status:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  https://api.happy-servers.com/v1/machines/$MACHINE_ID
+```
+
+### Monitor Heartbeats
+
+Track heartbeat activity in server logs:
+
+```bash
+tail -f .logs/*.log | grep "machine-alive"
+```
+
+### Debug RPC Calls
+
+Log RPC calls on both sides:
+
+```typescript
+// Daemon side
+socket.on('rpc-request', async (data, callback) => {
+  console.log(`[RPC] Received: ${data.method}`);
+  const result = await handleRpc(data);
+  console.log(`[RPC] Completed: ${data.method}`);
+  callback(result);
+});
+
+// Mobile side
+const result = await rpcCall('spawn-happy-session', params);
+console.log('[RPC] Result:', result);
+```
+
+### Verify Encryption
+
+Ensure all data is encrypted before sending:
+
+```typescript
+// From packages/happy-cli/src/api/encryption.ts
+import { encrypt, encodeBase64 } from 'happy-coder';
+
+const state = {
+  status: 'running',
+  pid: process.pid
+};
+
+const encrypted = encodeBase64(encrypt(encryptionKey, 'dataKey', state));
+console.log('Plaintext:', JSON.stringify(state));
+console.log('Encrypted:', encrypted);
+// Never log decrypted sensitive data in production!
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Session Events" icon="comments" href="/api/websocket/session-events">
+    Session-scoped events and messaging
+  </Card>
+  <Card title="WebSocket Overview" icon="plug" href="/api/websocket/overview">
+    Connection types and protocol overview
+  </Card>
+</CardGroup>

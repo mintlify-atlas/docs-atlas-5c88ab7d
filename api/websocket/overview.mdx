@@ -1,0 +1,503 @@
+---
+title: "WebSocket Overview"
+description: "Real-time WebSocket connection protocol using Socket.IO"
+---
+
+## Overview
+
+The Happy WebSocket API provides real-time bidirectional communication between clients and the server using Socket.IO. It supports three connection scopes: user-scoped, session-scoped, and machine-scoped.
+
+**Transport**: Socket.IO v4 (websocket, polling fallback)
+
+**Endpoint**: `/v1/updates`
+
+**Protocol**: JSON messages over WebSocket with end-to-end encryption
+
+Source: `packages/happy-server/sources/app/api/socket/` and `packages/happy-cli/src/api/`
+
+## Connection Types
+
+The server supports three distinct connection types, each providing different scopes of real-time updates:
+
+### User-Scoped Connection
+
+Receives account-wide updates across all sessions, machines, and artifacts.
+
+**Use case**: Mobile app, web dashboard
+
+**Receives**:
+- All session updates (new, update, delete)
+- All machine updates
+- Artifact updates
+- Account updates
+- KV store updates
+- Feed posts
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:131-145`
+
+### Session-Scoped Connection
+
+Receives updates only for a specific session.
+
+**Use case**: CLI agent running in a specific session
+
+**Receives**:
+- Updates for the specified session only
+- Messages in that session
+- Session metadata/state changes
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:131-145`
+
+### Machine-Scoped Connection
+
+Receives updates for a specific machine/daemon.
+
+**Use case**: Daemon process managing multiple sessions
+
+**Receives**:
+- Machine metadata updates
+- Daemon state updates
+- Machine activity events
+
+**Source**: `packages/happy-cli/src/api/apiMachine.ts:216-231`
+
+## Connection Handshake
+
+### Authentication
+
+All WebSocket connections require authentication via the Socket.IO handshake:
+
+```typescript
+const socket = io('https://api.happy-servers.com', {
+  path: '/v1/updates',
+  auth: {
+    token: '<bearer-token>',        // Required: Auth token from /v1/auth
+    clientType: 'session-scoped',   // Required: Connection type
+    sessionId: '<session-id>',      // Required if session-scoped
+    machineId: '<machine-id>'       // Required if machine-scoped
+  },
+  transports: ['websocket', 'polling']
+});
+```
+
+<ParamField path="auth.token" type="string" required>
+  Bearer token obtained from `/v1/auth/request` and `/v1/auth/response` flow
+</ParamField>
+
+<ParamField path="auth.clientType" type="string" required>
+  Connection scope type. Must be one of:
+  - `user-scoped` - Account-wide updates
+  - `session-scoped` - Single session updates (requires `sessionId`)
+  - `machine-scoped` - Machine/daemon updates (requires `machineId`)
+</ParamField>
+
+<ParamField path="auth.sessionId" type="string">
+  Required when `clientType` is `session-scoped`. The session ID to subscribe to.
+</ParamField>
+
+<ParamField path="auth.machineId" type="string">
+  Required when `clientType` is `machine-scoped`. The machine ID to subscribe to.
+</ParamField>
+
+**Source**: `packages/happy-server/sources/app/api/socket/` (connection handler)
+
+### Connection Events
+
+**`connect`** - Fired when successfully connected to the server
+
+```typescript
+socket.on('connect', () => {
+  console.log('Connected:', socket.id);
+});
+```
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:151-155`
+
+**`disconnect`** - Fired when disconnected from the server
+
+```typescript
+socket.on('disconnect', (reason) => {
+  console.log('Disconnected:', reason);
+});
+```
+
+**Disconnect reasons**:
+- `io server disconnect` - Server terminated connection
+- `io client disconnect` - Client called `socket.disconnect()`
+- `ping timeout` - Client didn't respond to ping in time
+- `transport close` - Underlying transport closed
+- `transport error` - Transport error occurred
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:162-165`
+
+**`connect_error`** - Fired when connection fails
+
+```typescript
+socket.on('connect_error', (error) => {
+  console.error('Connection error:', error.message);
+});
+```
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:167-170`
+
+## Event Types
+
+The server emits two categories of events:
+
+### 1. Update Events (`update`)
+
+Persistent, ordered sync events with sequence numbers. These events represent durable state changes that must be applied in order.
+
+**Payload structure**:
+
+<ResponseField name="id" type="string" required>
+  Unique update ID (12-character alphanumeric)
+</ResponseField>
+
+<ResponseField name="seq" type="number" required>
+  Per-user monotonic sequence number for ordering
+</ResponseField>
+
+<ResponseField name="body" type="object" required>
+  Update payload with type discriminator `t`
+</ResponseField>
+
+<ResponseField name="createdAt" type="number" required>
+  Unix timestamp (milliseconds) when update was created
+</ResponseField>
+
+**Example**:
+
+```json
+{
+  "id": "abc123def456",
+  "seq": 42,
+  "body": {
+    "t": "new-session",
+    "id": "session-uuid",
+    "metadata": "base64-encrypted-data",
+    "metadataVersion": 1,
+    // ... other fields
+  },
+  "createdAt": 1704067200000
+}
+```
+
+**Source**: `packages/happy-server/sources/app/events/eventRouter.ts` (buildUpdate functions), protocol.md:54-73
+
+### 2. Ephemeral Events (`ephemeral`)
+
+Transient presence and activity events without sequence numbers. These are not persisted and don't need to be replayed after reconnection.
+
+**Payload structure**:
+
+<ResponseField name="type" type="string" required>
+  Event type discriminator
+</ResponseField>
+
+**Types**:
+- `activity` - Session presence/thinking state
+- `machine-activity` - Machine online/offline status
+- `usage` - Token usage metrics
+- `machine-status` - Deprecated machine status event
+
+**Example**:
+
+```json
+{
+  "type": "activity",
+  "id": "session-uuid",
+  "active": true,
+  "activeAt": 1704067200000,
+  "thinking": true
+}
+```
+
+**Source**: protocol.md:118-122
+
+## Optimistic Concurrency Control
+
+All versioned resources (metadata, agent state, daemon state, artifact parts) use optimistic concurrency control to prevent conflicting updates.
+
+### Version Mismatch Flow
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Server
+    participant Database
+    
+    Client->>Server: update-metadata (expectedVersion: 5)
+    Server->>Database: Check current version
+    Database-->>Server: Current version: 6
+    Server-->>Client: version-mismatch (version: 6, current data)
+    Client->>Client: Merge or retry with new version
+    Client->>Server: update-metadata (expectedVersion: 6)
+    Server->>Database: Update if version=6
+    Database-->>Server: Success, new version: 7
+    Server-->>Client: success (version: 7)
+    Server->>All Clients: Emit update event
+```
+
+**Source**: `packages/happy-server/sources/app/api/socket/sessionUpdateHandler.ts:12-72`
+
+### Response Types
+
+All versioned update operations return one of three response types:
+
+**Success Response**:
+
+```typescript
+{
+  result: 'success',
+  version: number,      // New version number
+  metadata: string      // Updated encrypted data
+}
+```
+
+**Version Mismatch Response**:
+
+```typescript
+{
+  result: 'version-mismatch',
+  version: number,      // Current version on server
+  metadata: string      // Current encrypted data on server
+}
+```
+
+**Error Response**:
+
+```typescript
+{
+  result: 'error',
+  message?: string      // Optional error description
+}
+```
+
+**Source**: `packages/happy-cli/src/api/types.ts:69-90`
+
+## RPC (Remote Procedure Call)
+
+The WebSocket protocol includes an RPC mechanism for cross-client communication within the same user account.
+
+### RPC Flow
+
+```mermaid
+sequenceDiagram
+    participant Daemon
+    participant Server
+    participant MobileApp
+    
+    Daemon->>Server: rpc-register (method: 'spawn-session')
+    Server-->>Daemon: rpc-registered
+    
+    MobileApp->>Server: rpc-call (method: 'spawn-session', params: {...})
+    Server->>Daemon: rpc-request (method, params)
+    Daemon->>Daemon: Execute handler
+    Daemon-->>Server: Response
+    Server-->>MobileApp: RPC result
+```
+
+### RPC Events
+
+**Register handler**: `rpc-register`
+
+**Unregister handler**: `rpc-unregister`
+
+**Call remote method**: `rpc-call`
+
+**Receive remote call**: `rpc-request`
+
+See [Session Events](/api/websocket/session-events#rpc-events) and [Machine Events](/api/websocket/machine-events#rpc-mechanism) for detailed RPC documentation.
+
+**Source**: `packages/happy-server/sources/app/api/socket/rpcHandler.ts`
+
+## Connection Lifecycle
+
+### Reconnection Strategy
+
+Socket.IO automatically handles reconnection with exponential backoff:
+
+```typescript
+const socket = io(serverUrl, {
+  reconnection: true,
+  reconnectionAttempts: Infinity,
+  reconnectionDelay: 1000,
+  reconnectionDelayMax: 5000
+});
+```
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:138-143`
+
+### After Reconnection
+
+After reconnecting, clients should:
+
+1. **Fetch missed updates** - Use HTTP API to fetch updates by sequence number
+2. **Re-register RPC handlers** - RPC registrations are lost on disconnect
+3. **Resume heartbeats** - Restart `session-alive` or `machine-alive` emissions
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:151-155`
+
+## Error Handling
+
+### Authentication Errors
+
+Invalid token or missing required fields will result in immediate disconnection:
+
+```typescript
+socket.on('connect_error', (error) => {
+  // Check error.message for:
+  // - 'Authentication failed'
+  // - 'Invalid client type'
+  // - 'Session ID required for session-scoped connection'
+  // - 'Machine ID required for machine-scoped connection'
+});
+```
+
+**Source**: Socket connection handler in server
+
+### Event Processing Errors
+
+Event handlers should never throw. Errors are logged server-side but don't affect the connection:
+
+```typescript
+socket.on('update', (data) => {
+  try {
+    processUpdate(data);
+  } catch (error) {
+    console.error('Failed to process update:', error);
+    // Connection remains active
+  }
+});
+```
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:173-215`
+
+## Encryption
+
+All sensitive data in WebSocket events is end-to-end encrypted:
+
+- **Session metadata**: Encrypted with session `dataEncryptionKey`
+- **Agent state**: Encrypted with session `dataEncryptionKey`
+- **Machine metadata**: Encrypted with machine `dataEncryptionKey`
+- **Daemon state**: Encrypted with machine `dataEncryptionKey`
+- **Artifact parts**: Encrypted with artifact-specific `dataEncryptionKey`
+- **Messages**: Encrypted with session `dataEncryptionKey`
+
+Encrypted fields are base64-encoded strings. The server never sees plaintext.
+
+**Encryption method**: TweetNaCl secretbox (XSalsa20-Poly1305)
+
+**Source**: `packages/happy-cli/src/api/encryption.ts`, `docs/protocol.md:18`
+
+## Best Practices
+
+### 1. Handle Reconnection
+
+Always implement reconnection logic and catch up on missed updates:
+
+```typescript
+socket.on('connect', async () => {
+  // Fetch updates since last known sequence
+  const updates = await fetchUpdatesSince(lastSeq);
+  updates.forEach(processUpdate);
+});
+```
+
+### 2. Use Sequence Numbers
+
+Track the latest sequence number to detect gaps and ensure ordering:
+
+```typescript
+let lastSeq = 0;
+
+socket.on('update', (data) => {
+  if (data.seq !== lastSeq + 1) {
+    // Gap detected, fetch missing updates
+    fetchMissingUpdates(lastSeq, data.seq);
+  }
+  lastSeq = data.seq;
+});
+```
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:183-195`
+
+### 3. Implement Heartbeats
+
+For session and machine connections, send periodic heartbeats:
+
+```typescript
+setInterval(() => {
+  socket.emit('session-alive', {
+    sid: sessionId,
+    time: Date.now(),
+    thinking: isAgentThinking
+  });
+}, 20000);
+```
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:475-485`, `packages/happy-cli/src/api/apiMachine.ts:299-312`
+
+### 4. Handle Version Conflicts
+
+Implement retry logic with exponential backoff for version mismatches:
+
+```typescript
+async function updateMetadata(handler) {
+  let retries = 0;
+  while (retries < 5) {
+    const result = await socket.emitWithAck('update-metadata', {
+      sid: sessionId,
+      expectedVersion: currentVersion,
+      metadata: encryptedData
+    });
+    
+    if (result.result === 'success') {
+      return;
+    }
+    
+    if (result.result === 'version-mismatch') {
+      currentVersion = result.version;
+      retries++;
+      await delay(Math.pow(2, retries) * 100);
+      continue;
+    }
+  }
+}
+```
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:528-546`
+
+### 5. Graceful Shutdown
+
+Always flush pending messages before disconnecting:
+
+```typescript
+async function disconnect() {
+  // Wait for send buffer to flush
+  await flushPendingMessages();
+  
+  // Send final heartbeat
+  socket.emit('session-end', {
+    sid: sessionId,
+    time: Date.now()
+  });
+  
+  // Close connection
+  socket.close();
+}
+```
+
+**Source**: `packages/happy-cli/src/api/apiSession.ts:579-603`
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Session Events" icon="comments" href="/api/websocket/session-events">
+    Session-scoped events, messages, and RPC methods
+  </Card>
+  <Card title="Machine Events" icon="server" href="/api/websocket/machine-events">
+    Machine-scoped events, daemon heartbeats, and RPC
+  </Card>
+</CardGroup>

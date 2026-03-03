@@ -1,0 +1,451 @@
+---
+title: 'Device Switching'
+description: 'Seamlessly switch control of your AI agents between devices'
+icon: 'repeat'
+---
+
+# Device Switching
+
+Happy Coder lets you hand off control of your AI coding sessions between devices without interrupting the agent. Start on your desktop, continue on your phone, then switch back - all while maintaining full context.
+
+## How It Works
+
+Device switching is built on real-time WebSocket synchronization:
+
+```mermaid
+sequenceDiagram
+    participant Desktop as Desktop Terminal
+    participant Daemon as Local Daemon
+    participant Server as Backend Server
+    participant Mobile as Mobile App
+    
+    Desktop->>Daemon: User typing detected
+    Daemon->>Server: Session control: desktop
+    Server->>Mobile: Update: control inactive
+    Mobile-->>Mobile: Switch to read-only
+    
+    Note over Desktop: User stops typing
+    
+    Mobile->>Server: Take control request
+    Server->>Daemon: Session control: mobile
+    Daemon->>Desktop: Release control
+    Desktop-->>Desktop: Switch to read-only
+    Mobile-->>Mobile: Control activated
+```
+
+### Control Modes
+
+<Tabs>
+  <Tab title="Interactive Mode">
+    **Desktop terminal has active control:**
+    
+    - You can type messages directly in the terminal
+    - Mobile app shows real-time message feed (read-only)
+    - Any key press on desktop keeps control active
+    - Mobile can request control takeover
+    
+    <Info>
+    Press any key in the terminal to reclaim control from mobile.
+    </Info>
+  </Tab>
+  
+  <Tab title="Remote Mode">
+    **Mobile app has active control:**
+    
+    - You can send messages from your phone
+    - Desktop terminal shows messages but input is disabled
+    - Press any key on desktop to reclaim control
+    - Mobile releases control automatically
+    
+    <Note>
+    The agent doesn't restart - it continues the same conversation with the new controller.
+    </Note>
+  </Tab>
+  
+  <Tab title="Daemon Mode">
+    **Session running in background:**
+    
+    - Started by mobile app or daemon
+    - No terminal attached
+    - Control managed entirely by mobile/web
+    - Can attach terminal later with `happy attach`
+    
+    <Warning>
+    Daemon-spawned sessions run detached. They persist even if the daemon restarts.
+    </Warning>
+  </Tab>
+</Tabs>
+
+## Switching Scenarios
+
+### Desktop to Mobile
+
+**Use case:** You're coding at your desk, need to step away, but want to monitor progress.
+
+<Steps>
+  <Step title="Start on Desktop">
+    ```bash
+    happy
+    > Refactor the authentication module to use JWT
+    ```
+    
+    Agent starts working in interactive mode.
+  </Step>
+  
+  <Step title="Open Mobile App">
+    The session appears in your mobile app automatically.
+    
+    You see the live message feed as the agent works.
+  </Step>
+  
+  <Step title="Step Away from Desk">
+    Walk away from your computer.
+    
+    After a few seconds of inactivity, the session becomes available for mobile control.
+  </Step>
+  
+  <Step title="Take Control on Mobile">
+    Tap "Take Control" in the app.
+    
+    You can now send messages directly from your phone.
+  </Step>
+</Steps>
+
+<Info>
+The agent maintains full context - it knows everything that happened on desktop.
+</Info>
+
+### Mobile to Desktop
+
+**Use case:** You started something on your phone, now you're back at your desk and want the full terminal experience.
+
+<Steps>
+  <Step title="Start on Mobile">
+    Open Happy app and start a new session.
+    
+    The daemon spawns a background session on your computer.
+  </Step>
+  
+  <Step title="Return to Desk">
+    Sit down at your computer.
+  </Step>
+  
+  <Step title="Press Any Key">
+    Open your terminal where the session is running.
+    
+    Press any key (spacebar, enter, etc.).
+  </Step>
+  
+  <Step title="Control Switches">
+    Desktop terminal becomes active.
+    
+    Mobile app switches to read-only mode.
+    
+    You can now type directly in the terminal.
+  </Step>
+</Steps>
+
+<Note>
+If the session was started by the daemon, you'll need to use `happy attach <session-id>` to connect a terminal.
+</Note>
+
+### Multi-Device Workflow
+
+**Use case:** Working across laptop, desktop, and phone throughout the day.
+
+<AccordionGroup>
+  <Accordion title="Morning: Start on Laptop">
+    ```bash
+    # On laptop at coffee shop
+    happy
+    > Add user authentication to the API
+    ```
+    
+    Agent starts building the feature.
+  </Accordion>
+  
+  <Accordion title="Commute: Check on Phone">
+    Open mobile app to see progress.
+    
+    Agent finished the API changes and is now writing tests.
+    
+    You send a message: "Also add rate limiting to the login endpoint."
+  </Accordion>
+  
+  <Accordion title="Office: Continue on Desktop">
+    Arrive at office, open terminal on desktop workstation.
+    
+    ```bash
+    happy attach <session-id>
+    ```
+    
+    Session appears in terminal with full history.
+    
+    Press any key to take control from mobile.
+  </Accordion>
+  
+  <Accordion title="Lunch: Monitor on Phone">
+    Walk to lunch, session continues on desktop in background.
+    
+    Mobile app shows you're away but the agent is still working.
+    
+    You get a push notification: "Agent needs permission to install a package."
+    
+    Approve from phone while waiting in line.
+  </Accordion>
+</AccordionGroup>
+
+## Technical Implementation
+
+### Session State Synchronization
+
+All session data is synced in real-time via WebSocket:
+
+**Synchronized data:**
+- **Messages** - User inputs, agent responses, tool calls
+- **Agent state** - Current mode, pending permissions, active tools
+- **Metadata** - Working directory, environment, session status
+- **Control state** - Which device currently has active control
+
+**Sync protocol:**
+```typescript
+// When you send a message from mobile:
+socket.emit('message', {
+  sid: sessionId,
+  message: encryptedMessage
+});
+
+// Server broadcasts to all connected clients:
+socket.emit('update', {
+  t: 'new-message',
+  content: { t: 'encrypted', c: encryptedMessage }
+});
+
+// Desktop daemon receives and forwards to agent
+```
+
+<Info>
+Optimistic concurrency control prevents conflicts when multiple devices try to update state simultaneously.
+</Info>
+
+### Control Handoff Protocol
+
+Control switching uses a simple request-grant pattern:
+
+1. **Request** - Device requests control
+2. **Validate** - Server checks if another device has active control
+3. **Notify** - Current controller is notified of takeover
+4. **Grant** - Control transferred to requesting device
+5. **Broadcast** - All clients updated
+
+**Inactivity timeout:** If desktop terminal is inactive for 30 seconds, control becomes available for mobile takeover.
+
+<Warning>
+During active typing, desktop retains control. Each keystroke resets the inactivity timer.
+</Warning>
+
+### Session Resume
+
+Sessions maintain state across device switches using the session protocol:
+
+```typescript
+// Session metadata persisted on server:
+{
+  hostPid: 12345,              // Process ID on computer
+  startedBy: 'daemon',         // How session was created
+  controlledByUser: true,      // User has control (vs autonomous)
+  claudeSessionId: 'abc-123',  // Claude's internal session ID
+  lifecycleState: 'running'    // Current state
+}
+```
+
+When you switch devices:
+- **Messages** - Full history loaded from server
+- **Tool state** - Pending tool calls preserved
+- **Permissions** - Previously granted permissions remembered
+- **Context** - Claude maintains conversation context
+
+<Note>
+Claude sessions are resumed using the `--resume` flag, which creates a new session ID but preserves full history.
+</Note>
+
+## Daemon-Spawned Sessions
+
+Sessions started from mobile run in daemon mode:
+
+### Starting from Mobile
+
+<Steps>
+  <Step title="Send Spawn Request">
+    Tap "New Session" in mobile app.
+    
+    Choose directory and agent type (Claude, Codex, Gemini).
+  </Step>
+  
+  <Step title="Daemon Spawns Process">
+    Daemon receives RPC call and spawns:
+    ```bash
+    happy claude --happy-starting-mode remote --started-by daemon
+    ```
+    
+    Session runs detached (persists even if daemon restarts).
+  </Step>
+  
+  <Step title="Session Reports">
+    New session calls webhook to register with daemon:
+    ```bash
+    POST http://localhost:<daemon-port>/session-started
+    ```
+    
+    Daemon associates session ID with PID.
+  </Step>
+  
+  <Step title="Control Established">
+    Mobile app receives session ID.
+    
+    You can now send messages and control the agent.
+  </Step>
+</Steps>
+
+### Attaching Terminal
+
+To connect a terminal to a daemon-spawned session:
+
+```bash
+happy attach <session-id>
+```
+
+**What happens:**
+1. CLI fetches session metadata from server
+2. Spawns new terminal connected to same Claude session
+3. Uses `--resume <claude-session-id>` to continue conversation
+4. Press any key to take control from mobile
+
+<Warning>
+Attaching creates a new process. The original daemon-spawned process continues running in background.
+</Warning>
+
+## Conflict Resolution
+
+### Simultaneous Messages
+
+If both devices send messages at the same time:
+
+- **Optimistic locking** - First message wins
+- **Version mismatch** - Second message gets latest state and retries
+- **No message loss** - Both messages eventually delivered
+
+### Control Conflicts
+
+If both devices try to take control:
+
+- **Desktop priority** - Active typing always wins
+- **Mobile request queued** - Waits for desktop inactivity
+- **User notification** - Mobile shows "Waiting for control"
+
+### Network Partitions
+
+If devices lose connection:
+
+- **Desktop continues** - Agent keeps working (it's the host)
+- **Mobile buffers** - Messages queued until reconnection
+- **State resync** - Full state synced when reconnected
+
+<Info>
+The daemon's WebSocket connection is the source of truth. If the daemon is connected, the session is alive.
+</Info>
+
+## Best Practices
+
+### Plan Your Handoffs
+
+- **Natural breakpoints** - Switch during agent "thinking" time
+- **Avoid mid-typing** - Finish your message before switching
+- **Check notifications** - Ensure important events aren't missed
+
+### Use Appropriate Devices
+
+<CardGroup cols={2}>
+  <Card title="Desktop: Heavy Work" icon="desktop">
+    - Code reviews
+    - Complex refactoring
+    - Multi-file editing
+    - Terminal workflows
+  </Card>
+  <Card title="Mobile: Monitoring" icon="mobile">
+    - Progress checks
+    - Permission approvals
+    - Quick messages
+    - Status updates
+  </Card>
+</CardGroup>
+
+### Leverage Daemon Mode
+
+For truly unattended workflows:
+
+1. Start session from mobile
+2. Set permission mode to "safe-YOLO"
+3. Go about your day
+4. Check back later from any device
+
+## Troubleshooting
+
+### Control Stuck on Other Device
+
+**Symptom:** Mobile says "Desktop has control" but you're not at desktop.
+
+**Solution:**
+```bash
+# On desktop (via SSH if needed):
+happy sessions
+happy sessions stop <session-id>
+
+# Or force-release control from mobile app
+```
+
+### Messages Not Syncing
+
+**Symptom:** Send message on mobile, doesn't appear on desktop.
+
+**Check:**
+1. **Daemon status** - `happy daemon status` (should be connected)
+2. **Session exists** - `happy sessions` (should list your session)
+3. **Encryption keys** - Both devices using same account
+4. **Network** - Computer and phone both online
+
+### Session Not Visible
+
+**Symptom:** Started session on desktop, not in mobile app.
+
+**Possible causes:**
+- Daemon not running (`happy daemon start`)
+- Session started before daemon (restart session)
+- Webhook failed (check daemon logs)
+
+<Accordion title="View daemon logs">
+```bash
+happy doctor
+# Shows daemon log path
+
+cat ~/.happy/logs/daemon.log
+# Look for session-started webhook
+```
+</Accordion>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Mobile Control" icon="mobile" href="/features/mobile-control">
+    Learn more about mobile control features
+  </Card>
+  <Card title="Push Notifications" icon="bell" href="/features/push-notifications">
+    Configure alerts for agent events
+  </Card>
+  <Card title="Encryption" icon="lock" href="/features/encryption">
+    Understand how device switching stays secure
+  </Card>
+  <Card title="Session Management" icon="list" href="/essentials/sessions">
+    Advanced session control commands
+  </Card>
+</CardGroup>

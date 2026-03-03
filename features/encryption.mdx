@@ -1,0 +1,574 @@
+---
+title: 'End-to-End Encryption'
+description: 'How Happy Coder keeps your code private with end-to-end encryption'
+icon: 'lock'
+---
+
+# End-to-End Encryption
+
+Happy Coder encrypts all your code, messages, and session data end-to-end. The server only handles encrypted blobs - it never sees your code or conversations. This page explains how the encryption architecture works.
+
+## Design Goals
+
+<CardGroup cols={2}>
+  <Card title="Server is Blind" icon="eye-slash">
+    Backend server cannot read your code, messages, or file contents. It only relays encrypted data.
+  </Card>
+  <Card title="Zero Knowledge" icon="shield-halved">
+    Even if the server is compromised, your data remains encrypted and unreadable.
+  </Card>
+  <Card title="Device-to-Device" icon="arrows-left-right">
+    Only your authenticated devices can decrypt your sessions. No third parties.
+  </Card>
+  <Card title="Open Source" icon="code">
+    Encryption code is open source. Audit it yourself or hire a security firm.
+  </Card>
+</CardGroup>
+
+## Encryption Variants
+
+Happy Coder supports two encryption methods:
+
+### Legacy (TweetNaCl Secretbox)
+
+Used for older accounts:
+
+```typescript
+// Algorithm: XSalsa20-Poly1305
+// Key: 32-byte shared secret
+// Nonce: 24 bytes (random per message)
+
+// Binary format:
+// [ nonce (24 bytes) | ciphertext + auth tag ]
+```
+
+**Properties:**
+- Simple shared secret across all devices
+- Authenticated encryption (detects tampering)
+- Fast encryption/decryption
+- All devices share the same key
+
+<Warning>
+Legacy encryption uses a single shared key. If one device is compromised, all sessions are at risk.
+</Warning>
+
+### DataKey (AES-256-GCM)
+
+Modern method with per-session encryption:
+
+```typescript
+// Algorithm: AES-256-GCM
+// Key: 32-byte data key (unique per session/machine)
+// Nonce: 12 bytes (random per message)
+// Auth tag: 16 bytes
+
+// Binary format:
+// [ version (1) | nonce (12) | ciphertext | authTag (16) ]
+```
+
+**Properties:**
+- Unique encryption key per session
+- Unique encryption key per machine
+- Keys wrapped with public key crypto
+- Better isolation (compromise one session ≠ compromise all)
+
+<Info>
+New accounts automatically use dataKey encryption. Legacy accounts can be migrated by re-authenticating.
+</Info>
+
+## Authentication Flow
+
+### Initial Setup (QR Code)
+
+When you first authenticate:
+
+```mermaid
+sequenceDiagram
+    participant CLI as CLI on Computer
+    participant Server as Backend Server
+    participant Mobile as Mobile App
+    
+    CLI->>CLI: Generate ephemeral keypair
+    CLI->>Server: Register public key
+    CLI->>Mobile: Show QR code (public key)
+    Mobile->>Mobile: Scan QR code
+    Mobile->>Mobile: Generate account secret
+    Mobile->>Mobile: Encrypt secret with ephemeral key
+    Mobile->>Server: Send encrypted secret
+    Server->>Server: Store encrypted blob
+    CLI->>Server: Poll for response
+    Server->>CLI: Return encrypted secret
+    CLI->>CLI: Decrypt with ephemeral private key
+    CLI->>CLI: Save secret to ~/.happy/access.key
+```
+
+**Key insight:** The secret never travels in plaintext. Server only sees encrypted blob.
+
+<Accordion title="View authentication code">
+```typescript
+// packages/happy-cli/src/ui/auth.ts:93-106
+
+const secret = new Uint8Array(randomBytes(32));
+const keypair = tweetnacl.box.keyPair.fromSecretKey(secret);
+
+await axios.post(`${serverUrl}/v1/auth/request`, {
+  publicKey: encodeBase64(keypair.publicKey),
+  supportsV2: true
+});
+
+const authUrl = 'happy://terminal?' + encodeBase64Url(keypair.publicKey);
+displayQRCode(authUrl);
+```
+</Accordion>
+
+### Access Token
+
+After authentication, you receive an access token:
+
+- **Purpose:** Authenticate API requests (not for encryption)
+- **Scope:** Can read/write encrypted data, but cannot decrypt
+- **Storage:** Saved in `~/.happy/access.key` alongside encryption key
+- **Lifetime:** Long-lived, refreshed automatically
+
+<Note>
+The access token proves you're authorized to access your encrypted data. But having the token alone doesn't let you read the data - you also need the encryption key.
+</Note>
+
+## Data Encryption Key (DataKey Variant)
+
+Each session/machine gets a unique encryption key:
+
+### Key Wrapping
+
+Data keys are encrypted before storage:
+
+```typescript
+// Generate random 32-byte data key
+const dataKey = randomBytes(32);
+
+// Wrap it for storage using tweetnacl.box
+const ephemeralKeypair = tweetnacl.box.keyPair();
+const nonce = randomBytes(24);
+const wrappedKey = tweetnacl.box(
+  dataKey,
+  nonce,
+  recipientPublicKey,
+  ephemeralKeypair.secretKey
+);
+
+// Binary format:
+// [ ephPublicKey (32) | nonce (24) | ciphertext ]
+```
+
+**Then add version byte:**
+```typescript
+// [ version (1) | boxBundle ]
+const bundle = new Uint8Array(1 + wrappedKey.length);
+bundle[0] = 0; // version
+bundle.set(wrappedKey, 1);
+```
+
+**Finally base64 encode for transport:**
+```typescript
+const dataEncryptionKey = encodeBase64(bundle);
+// Sent to server as opaque string
+```
+
+<Info>
+The server stores the wrapped key but cannot unwrap it (missing private key). Only your devices can decrypt it.
+</Info>
+
+### Key Hierarchy
+
+```mermaid
+graph TD
+    A[Account Master Key] --> B[Machine Key 1]
+    A --> C[Machine Key 2]
+    B --> D[Session Key 1]
+    B --> E[Session Key 2]
+    C --> F[Session Key 3]
+    
+    style A fill:#ff6b6b
+    style B fill:#4ecdc4
+    style C fill:#4ecdc4
+    style D fill:#95e1d3
+    style E fill:#95e1d3
+    style F fill:#95e1d3
+```
+
+- **Account master key** - Derived from your authentication secret
+- **Machine key** - Unique to each computer (stored in `~/.happy/access.key`)
+- **Session key** - Unique to each session, wrapped with machine key
+
+**Benefits:**
+- Compromise one session → other sessions still secure
+- Revoke machine access → only that machine loses access
+- Rotate session keys → old sessions re-encrypted with new key
+
+## What Gets Encrypted
+
+All sensitive data is encrypted before leaving your computer:
+
+### Session Metadata
+
+```typescript
+// Plaintext (before encryption):
+{
+  path: '/Users/john/projects/my-app',
+  host: 'MacBook-Pro.local',
+  homeDir: '/Users/john',
+  happyHomeDir: '/Users/john/.happy',
+  version: '1.0.0',
+  name: 'my-app',
+  os: 'darwin',
+  claudeSessionId: 'abc-123',
+  tools: ['bash', 'file_editor'],
+  startedBy: 'terminal',
+  lifecycleState: 'running'
+}
+
+// After encryption:
+"metadata": "SGVsbG8gV29ybGQ..." // base64 encrypted blob
+```
+
+<Accordion title="View encryption code">
+```typescript
+// packages/happy-cli/src/api/encryption.ts:120-140
+
+export function encryptWithDataKey(data: any, dataKey: Uint8Array): Uint8Array {
+  const nonce = getRandomBytes(12); // GCM uses 12-byte nonces
+  const cipher = createCipheriv('aes-256-gcm', dataKey, nonce);
+
+  const plaintext = new TextEncoder().encode(JSON.stringify(data));
+  const encrypted = Buffer.concat([
+    cipher.update(plaintext),
+    cipher.final()
+  ]);
+
+  const authTag = cipher.getAuthTag();
+
+  // Bundle: version(1) + nonce (12) + ciphertext + auth tag (16)
+  const bundle = new Uint8Array(12 + encrypted.length + 16 + 1);
+  bundle.set([0], 0);
+  bundle.set(nonce, 1);
+  bundle.set(new Uint8Array(encrypted), 13);
+  bundle.set(new Uint8Array(authTag), 13 + encrypted.length);
+
+  return bundle;
+}
+```
+</Accordion>
+
+### Agent State
+
+```typescript
+// Plaintext:
+{
+  controlledByUser: true,
+  requests: {
+    'req-123': { tool: 'bash', arguments: { command: 'npm test' }, createdAt: 1703001234 }
+  },
+  completedRequests: {
+    'req-122': { tool: 'file_editor', status: 'approved', completedAt: 1703001230 }
+  }
+}
+
+// After encryption:
+"agentState": "dGhpcyBpcyBlbm..." // base64 encrypted blob
+```
+
+### Messages
+
+Every message is encrypted individually:
+
+```typescript
+// User message (plaintext):
+{
+  role: 'user',
+  content: { type: 'text', text: 'Add authentication to the API' },
+  localKey: 'msg-001',
+  meta: {}
+}
+
+// After encryption:
+{
+  t: 'encrypted',
+  c: 'YXV0aGVudGljYX...' // base64 encrypted blob
+}
+```
+
+**Server storage:**
+```sql
+-- messages table
+INSERT INTO session_messages (session_id, content, seq)
+VALUES ('session-123', '{"t":"encrypted","c":"..."}', 1);
+```
+
+Server never sees message text, only encrypted blobs.
+
+### Artifacts (Files)
+
+```typescript
+// File artifact (plaintext):
+header: { fileName: 'auth.ts', filePath: '/src/auth.ts', mimeType: 'text/typescript' }
+body: 'export function login(user: string, pass: string) { ... }'
+
+// After encryption (both header and body encrypted separately):
+"header": "ZmlsZU5hbWU6IG..."
+"body": "ZXhwb3J0IGZ1bm..."
+```
+
+### Machine/Daemon State
+
+```typescript
+// Machine metadata (plaintext):
+{
+  host: 'MacBook-Pro.local',
+  platform: 'darwin',
+  happyCliVersion: '1.0.0',
+  homeDir: '/Users/john'
+}
+
+// Daemon state (plaintext):
+{
+  status: 'running',
+  pid: 12345,
+  httpPort: 8080,
+  startedAt: 1703001234
+}
+
+// Both encrypted before sending to server
+```
+
+## What's NOT Encrypted
+
+Some data remains plaintext for functionality:
+
+<Warning>
+The following fields are visible to the server:
+</Warning>
+
+| Field | Reason | Example |
+|-------|--------|----------|
+| **Session ID** | Routing and indexing | `abc-123-def-456` |
+| **User ID** | Access control | `user-789` |
+| **Machine ID** | Device management | `machine-001` |
+| **Timestamps** | Sorting and cleanup | `1703001234567` |
+| **Version numbers** | Concurrency control | `5` |
+| **Connection status** | Real-time sync | `connected` |
+
+**Why these are safe:**
+- UUIDs don't reveal information about your code
+- Timestamps are generic (don't reveal what you're doing when)
+- Version numbers are just incrementing integers
+
+<Info>
+No file names, paths, commands, or code content is ever sent in plaintext.
+</Info>
+
+## Decryption Flow
+
+When mobile app receives a message:
+
+```mermaid
+sequenceDiagram
+    participant Server
+    participant Mobile as Mobile App
+    participant KeyStore as Local KeyStore
+    
+    Server->>Mobile: update { t: "new-message", content: { t: "encrypted", c: "..." } }
+    Mobile->>Mobile: Extract base64 string
+    Mobile->>KeyStore: Get session data key
+    KeyStore-->>Mobile: Return 32-byte key
+    Mobile->>Mobile: Decode base64 to bytes
+    Mobile->>Mobile: Parse: version | nonce | ciphertext | authTag
+    Mobile->>Mobile: AES-GCM decrypt
+    Mobile->>Mobile: Verify auth tag (detect tampering)
+    Mobile->>Mobile: Parse JSON
+    Mobile->>Mobile: Display message to user
+```
+
+**Decryption code:**
+```typescript
+// packages/happy-cli/src/api/encryption.ts:148-178
+
+export function decryptWithDataKey(bundle: Uint8Array, dataKey: Uint8Array): any | null {
+  if (bundle[0] !== 0) return null; // Wrong version
+  
+  const nonce = bundle.slice(1, 13);
+  const authTag = bundle.slice(bundle.length - 16);
+  const ciphertext = bundle.slice(13, bundle.length - 16);
+
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', dataKey, nonce);
+    decipher.setAuthTag(authTag);
+
+    const decrypted = Buffer.concat([
+      decipher.update(ciphertext),
+      decipher.final() // Throws if auth tag verification fails
+    ]);
+
+    return JSON.parse(new TextDecoder().decode(decrypted));
+  } catch (error) {
+    return null; // Decryption failed (wrong key or tampered data)
+  }
+}
+```
+
+## Security Properties
+
+### Authenticated Encryption
+
+Both encryption variants provide authentication:
+
+- **XSalsa20-Poly1305** (legacy) - Built-in Poly1305 MAC
+- **AES-256-GCM** (dataKey) - Built-in GMAC
+
+**Benefit:** Tampering is detected. If someone modifies ciphertext, decryption fails.
+
+### Forward Secrecy
+
+DataKey variant provides forward secrecy:
+
+- Each session uses unique key
+- Compromising current key doesn't reveal past sessions
+- Can rotate keys without re-encrypting old data
+
+<Note>
+Legacy variant does NOT provide forward secrecy (all sessions use same key).
+</Note>
+
+### Nonce Uniqueness
+
+Nonces are randomly generated per message:
+
+- **Legacy:** 24-byte nonce (XSalsa20)
+- **DataKey:** 12-byte nonce (AES-GCM)
+- Collision probability: negligible (2^-96 for GCM)
+
+### Key Storage
+
+Keys are stored on device:
+
+- **Path:** `~/.happy/access.key` (chmod 600 on Unix)
+- **Format:** JSON with base64-encoded keys
+- **Platform keychain:** Future enhancement
+
+<Warning>
+Protect your `~/.happy/access.key` file. If someone gets this file, they can decrypt your sessions.
+</Warning>
+
+## Threat Model
+
+### What We Protect Against
+
+<CardGroup cols={2}>
+  <Card title="Compromised Server" icon="server">
+    ✅ Server admin cannot read your data. All encrypted.
+  </Card>
+  <Card title="Network Eavesdropping" icon="wifi">
+    ✅ HTTPS + end-to-end encryption. Eavesdropper sees only noise.
+  </Card>
+  <Card title="Database Breach" icon="database">
+    ✅ Attacker gets encrypted blobs. No keys to decrypt.
+  </Card>
+  <Card title="Third-Party Services" icon="cloud">
+    ✅ Push notification providers (APNs/FCM) only see encrypted payloads.
+  </Card>
+</CardGroup>
+
+### What We Don't Protect Against
+
+<Warning>
+End-to-end encryption cannot prevent all attacks:
+</Warning>
+
+- **Compromised device** - Malware on your computer can steal keys
+- **Keylogger** - Can capture your authentication secret
+- **Physical access** - Attacker with file access can read `~/.happy/access.key`
+- **Backdoored CLI** - Malicious CLI version can exfiltrate keys
+
+**Mitigations:**
+- Keep your devices secure (full disk encryption, screen lock)
+- Verify CLI signatures (npm package signed)
+- Audit the open source code
+- Use platform keychains (future enhancement)
+
+## Best Practices
+
+### Protect Your Keys
+
+```bash
+# Check permissions on key file:
+ls -la ~/.happy/access.key
+# Should be: -rw------- (600)
+
+# If not:
+chmod 600 ~/.happy/access.key
+```
+
+### Use DataKey Encryption
+
+Re-authenticate if you're on legacy encryption:
+
+```bash
+# Check your encryption variant:
+cat ~/.happy/access.key
+# If you see "secret" field, you're on legacy
+
+# Upgrade:
+mv ~/.happy/access.key ~/.happy/access.key.backup
+happy auth
+# Authenticate with mobile app
+# You'll now use dataKey encryption
+```
+
+### Rotate Keys Periodically
+
+For high-security environments:
+
+```bash
+# Every 3-6 months:
+happy auth --force
+# Re-authenticate to generate new keys
+```
+
+### Secure Key Backups
+
+If you backup `~/.happy/`:
+
+- Encrypt the backup (e.g., with GPG)
+- Store in secure location (password manager, encrypted drive)
+- Never commit to version control
+
+## Audit the Code
+
+Encryption code is open source:
+
+- **Encryption:** `packages/happy-cli/src/api/encryption.ts`
+- **Authentication:** `packages/happy-cli/src/ui/auth.ts`
+- **Key management:** `packages/happy-cli/src/persistence.ts`
+- **Session protocol:** `packages/happy-cli/src/api/apiSession.ts`
+
+Full source: https://github.com/slopus/happy
+
+<Info>
+We welcome security audits. If you find a vulnerability, please report it responsibly to security@happy.engineering.
+</Info>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Mobile Control" icon="mobile" href="/features/mobile-control">
+    See how mobile control uses encryption
+  </Card>
+  <Card title="Device Switching" icon="repeat" href="/features/device-switching">
+    How device switching maintains security
+  </Card>
+  <Card title="Authentication" icon="key" href="/essentials/authentication">
+    Learn about authentication flows
+  </Card>
+  <Card title="Security" icon="shield" href="/essentials/security">
+    Security best practices and policies
+  </Card>
+</CardGroup>

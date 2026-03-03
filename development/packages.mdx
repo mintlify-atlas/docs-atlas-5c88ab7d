@@ -1,0 +1,519 @@
+---
+title: Package Overview
+description: Detailed overview of all packages in the Happy Coder monorepo and their relationships
+---
+
+## Package Architecture
+
+The Happy Coder monorepo consists of 5 packages organized in a dependency hierarchy:
+
+```mermaid
+graph TD
+    A[happy-wire] --> B[happy-cli]
+    A --> C[happy-app]
+    A --> D[happy-server]
+    A --> E[happy-agent]
+    B -.-> D
+    C -.-> D
+    E -.-> D
+    
+    style A fill:#e1f5ff
+    style B fill:#fff3e0
+    style C fill:#fff3e0
+    style D fill:#f3e5f5
+    style E fill:#fff3e0
+```
+
+## happy-wire
+
+**Purpose**: Shared types and wire protocol definitions
+
+<CardGroup cols={2}>
+  <Card title="Package Name" icon="box">
+    `@slopus/happy-wire`
+  </Card>
+  <Card title="Type" icon="code">
+    Library
+  </Card>
+  <Card title="Version" icon="tag">
+    0.1.0
+  </Card>
+  <Card title="Published" icon="npm">
+    npm
+  </Card>
+</CardGroup>
+
+### Key Features
+
+- **Zod schemas** for runtime type validation
+- **TypeScript types** for compile-time safety
+- **Wire protocol** message definitions
+- **CUID2** for unique IDs
+- Zero runtime dependencies (only Zod and CUID2)
+
+### Usage
+
+```typescript
+import { SessionSchema, MessageSchema } from '@slopus/happy-wire';
+
+// Validate incoming data
+const session = SessionSchema.parse(data);
+
+// Type-safe message handling
+const message: Message = {
+  id: createId(),
+  type: 'user',
+  content: 'Hello'
+};
+```
+
+### Scripts
+
+```bash
+yarn typecheck    # Run TypeScript checks
+yarn build        # Build to dist/
+yarn test         # Run Vitest tests
+yarn release      # Publish to npm
+```
+
+### Dependencies
+
+- `@paralleldrive/cuid2` - Unique ID generation
+- `zod` - Schema validation (pinned to 3.25.76)
+
+---
+
+## happy-cli
+
+**Purpose**: Command-line interface for Claude Code and Codex
+
+<CardGroup cols={2}>
+  <Card title="Package Name" icon="box">
+    `happy-coder`
+  </Card>
+  <Card title="Type" icon="terminal">
+    CLI Application
+  </Card>
+  <Card title="Version" icon="tag">
+    0.14.0-0
+  </Card>
+  <Card title="Published" icon="npm">
+    npm
+  </Card>
+</CardGroup>
+
+### Architecture
+
+```
+src/
+├── api/              # Server communication & encryption
+│   ├── api.ts       # Main API client
+│   ├── apiSession.ts # WebSocket session client
+│   ├── auth.ts      # Authentication flow
+│   └── encryption.ts # E2E encryption (TweetNaCl)
+├── claude/          # Claude Code integration
+│   ├── loop.ts      # Control loop (interactive/remote)
+│   ├── claudeSdk.ts # SDK integration
+│   └── mcp/         # Model Context Protocol
+├── ui/              # User interface
+│   ├── logger.ts    # File-based logging
+│   ├── qrcode.ts    # QR code display
+│   └── start.ts     # App orchestration
+└── index.ts         # CLI entry point
+```
+
+### Key Features
+
+- **Dual mode operation**: Interactive (terminal) and remote (mobile)
+- **End-to-end encryption**: TweetNaCl for all communications
+- **Session management**: Persistent sessions with resumption
+- **MCP server**: Permission intercepting (WIP)
+- **Daemon mode**: Background process for remote control
+
+### Code Style
+
+- **Strict typing**: No untyped code allowed
+- **Import alias**: `@/` → `src/`
+- **File-based logging**: All debugging to files (not console)
+- **No classes**: Functional programming preferred
+- **All imports at top**: Never mid-code imports
+
+### Scripts
+
+```bash
+yarn typecheck           # TypeScript checks
+yarn build               # Build with pkgroll
+yarn test                # Vitest (builds first)
+yarn cli                 # Run from source with tsx
+yarn dev:local-server    # Dev with local server
+
+# Daemon management
+yarn dev:daemon:start    # Start dev daemon
+yarn dev:daemon:stop     # Stop dev daemon
+yarn dev:daemon:status   # Check status
+
+# Stable variant
+yarn stable:daemon:start # Start stable daemon
+```
+
+### Binary Exports
+
+```json
+{
+  "bin": {
+    "happy": "./bin/happy.mjs",
+    "happy-mcp": "./bin/happy-mcp.mjs"
+  }
+}
+```
+
+### Key Dependencies
+
+- `@anthropic-ai/sandbox-runtime` - Claude Code runtime
+- `@modelcontextprotocol/sdk` - MCP integration
+- `socket.io-client` - Real-time communication
+- `tweetnacl` - Encryption
+- `ink` - React for CLIs
+- `inquirer` - Interactive prompts
+
+---
+
+## happy-app
+
+**Purpose**: Multi-platform mobile and web client
+
+<CardGroup cols={2}>
+  <Card title="Package Name" icon="box">
+    `happy-app`
+  </Card>
+  <Card title="Type" icon="mobile">
+    Mobile/Web App
+  </Card>
+  <Card title="Version" icon="tag">
+    1.0.0
+  </Card>
+  <Card title="Published" icon="mobile">
+    App Stores
+  </Card>
+</CardGroup>
+
+### Platforms
+
+- **iOS** - Native via Expo
+- **Android** - Native via Expo
+- **Web** - Progressive Web App
+- **macOS** - Desktop app via Tauri
+
+### Architecture
+
+```
+sources/
+├── app/              # Expo Router screens (file-based routing)
+│   ├── (app)/       # Authenticated screens
+│   └── _layout.tsx  # Root navigation
+├── auth/             # QR code authentication
+├── components/       # Reusable UI components
+├── sync/             # Real-time sync engine
+│   ├── types.ts     # Sync protocol types
+│   ├── reducer.ts   # State management
+│   └── SyncSocket.ts # WebSocket client
+├── text/             # i18n translations
+└── utils/            # Utility functions
+```
+
+### Tech Stack
+
+- **React Native** with Expo SDK 54
+- **TypeScript** (strict mode)
+- **Unistyles** for theming and styling
+- **Expo Router v6** for navigation
+- **Socket.io** for real-time sync
+- **libsodium** for E2E encryption
+- **LiveKit** for voice communication
+
+### Code Style
+
+- **4 spaces** for indentation
+- **Import alias**: `@/*` → `./sources/*`
+- **i18n required**: Use `t()` for all user-visible strings
+- **Unistyles**: Never use classical StyleSheet
+- **No Alert**: Use `@sources/modal/index.ts` instead
+- **Memo everything**: Wrap pages in `memo`
+
+### Scripts
+
+```bash
+# Development
+yarn start           # Expo dev server
+yarn ios             # iOS simulator
+yarn android         # Android emulator
+yarn web             # Web browser
+yarn prebuild        # Generate native dirs
+
+# Environment variants
+yarn ios:dev         # Development build
+yarn ios:preview     # Preview build
+yarn ios:production  # Production build
+
+# macOS Desktop (Tauri)
+yarn tauri:dev                # Dev with hot reload
+yarn tauri:build:dev          # Build dev variant
+yarn tauri:build:preview      # Build preview variant
+yarn tauri:build:production   # Build production variant
+
+# Testing
+yarn test            # Vitest tests
+yarn typecheck       # TypeScript checks
+
+# Deployment
+yarn ota             # OTA update to preview
+yarn ota:production  # OTA update to production
+```
+
+### Internationalization
+
+Supported languages: English, Russian, Polish, Spanish, Catalan, Italian, Portuguese, Japanese, Chinese (Simplified)
+
+```typescript
+import { t } from '@/text';
+
+// Simple string
+t('common.cancel')  // "Cancel"
+
+// With parameters
+t('common.welcome', { name: 'Steve' })  // "Welcome, Steve!"
+t('time.minutesAgo', { count: 5 })       // "5 minutes ago"
+```
+
+### Key Dependencies
+
+- `expo` - React Native framework
+- `react-native-unistyles` - Styling
+- `expo-router` - File-based routing
+- `socket.io-client` - Real-time sync
+- `@more-tech/react-native-libsodium` - Encryption
+- `@livekit/react-native` - Voice communication
+
+---
+
+## happy-server
+
+**Purpose**: Backend server for encrypted sync and real-time communication
+
+<CardGroup cols={2}>
+  <Card title="Package Name" icon="box">
+    `happy-server`
+  </Card>
+  <Card title="Type" icon="server">
+    Backend Service
+  </Card>
+  <Card title="Version" icon="tag">
+    0.0.0
+  </Card>
+  <Card title="Published" icon="cloud">
+    Deployed
+  </Card>
+</CardGroup>
+
+### Architecture
+
+```
+sources/
+├── app/              # Application entry points
+│   └── api.ts       # API server setup
+├── apps/            # Applications
+│   └── api/
+│       └── routes/  # API route handlers
+├── modules/         # Reusable modules
+├── services/        # Core services
+│   └── pubsub.ts   # Redis pub/sub
+├── storage/         # Database layer
+│   ├── db.ts       # Prisma client
+│   └── inTx.ts     # Transaction wrapper
+├── utils/           # Utility functions
+└── main.ts          # Entry point
+```
+
+### Tech Stack
+
+- **Fastify 5** - Web framework
+- **Prisma** - PostgreSQL ORM
+- **Socket.io** - Real-time communication
+- **Redis** - Pub/sub and caching
+- **Zod** - Input validation
+
+### Code Style
+
+- **4 spaces** for indentation
+- **Import alias**: `@/` → `sources/`
+- **Functional patterns**: Avoid classes
+- **Idempotency**: All operations must be idempotent
+- **No migrations by AI**: Only humans create migrations
+
+### Scripts
+
+```bash
+yarn build         # TypeScript checks (tsc --noEmit)
+yarn start         # Start server
+yarn dev           # Dev with auto-restart
+yarn test          # Vitest tests
+
+# Database
+yarn db            # Start PostgreSQL (Docker)
+yarn redis         # Start Redis (Docker)
+yarn generate      # Generate Prisma client
+yarn migrate       # Run migrations
+yarn migrate:reset # Reset database
+
+# S3 Storage (MinIO)
+yarn s3            # Start MinIO
+yarn s3:init       # Initialize bucket
+yarn s3:down       # Stop MinIO
+```
+
+### Environment Requirements
+
+- **Node.js 20**
+- **PostgreSQL** - Database
+- **Redis** - Pub/sub and caching
+- **FFmpeg** - Media processing
+- **Python 3** - Runtime dependency
+
+### Key Dependencies
+
+- `fastify` - Web framework
+- `@prisma/client` - Database ORM
+- `socket.io` - WebSocket server
+- `ioredis` - Redis client
+- `@socket.io/redis-streams-adapter` - Socket.io scaling
+- `tweetnacl` - Encryption
+- `privacy-kit` - Privacy utilities
+
+---
+
+## happy-agent
+
+**Purpose**: CLI for remote agent control and monitoring
+
+<CardGroup cols={2}>
+  <Card title="Package Name" icon="box">
+    `@slopus/agent`
+  </Card>
+  <Card title="Type" icon="terminal">
+    CLI Application
+  </Card>
+  <Card title="Version" icon="tag">
+    0.1.0
+  </Card>
+  <Card title="Published" icon="npm">
+    npm
+  </Card>
+</CardGroup>
+
+### Key Features
+
+- Create sessions remotely
+- Monitor session state
+- Send commands to agents
+- View agent status
+
+### Scripts
+
+```bash
+yarn typecheck    # TypeScript checks
+yarn build        # Build with pkgroll
+yarn test         # Vitest tests
+yarn dev          # Run from source
+yarn release      # Publish to npm
+```
+
+### Binary Export
+
+```json
+{
+  "bin": {
+    "happy-agent": "./bin/happy-agent.mjs"
+  }
+}
+```
+
+### Key Dependencies
+
+- `socket.io-client` - Real-time communication
+- `tweetnacl` - Encryption
+- `commander` - CLI framework
+- `chalk` - Terminal styling
+- `qrcode-terminal` - QR code display
+
+---
+
+## Package Relationships
+
+### Direct Dependencies
+
+```
+happy-wire (foundation)
+  ├─→ happy-cli
+  ├─→ happy-app
+  ├─→ happy-server
+  └─→ happy-agent
+```
+
+### Runtime Communication
+
+```
+happy-cli ←→ happy-server ←→ happy-app
+              ↑
+              └─ happy-agent
+```
+
+### Shared Dependencies
+
+All packages share:
+
+- **TypeScript 5.9.3** - Strict mode enabled
+- **Zod 3.25.76** - Pinned version for consistency
+- **Vitest** - Testing framework
+- **Yarn 1.22.22** - Package manager
+
+Encryption packages:
+
+- **happy-cli** → `tweetnacl`
+- **happy-app** → `@more-tech/react-native-libsodium`
+- **happy-server** → `tweetnacl`
+- **happy-agent** → `tweetnacl`
+
+## Build Order
+
+For clean builds, follow this order:
+
+<Steps>
+  <Step title="happy-wire">
+    ```bash
+    cd packages/happy-wire
+    yarn build
+    ```
+  </Step>
+
+  <Step title="happy-cli">
+    ```bash
+    cd packages/happy-cli
+    yarn build
+    ```
+  </Step>
+
+  <Step title="Other packages">
+    ```bash
+    # happy-app, happy-server, happy-agent can be built in any order
+    cd packages/happy-app && yarn build
+    cd packages/happy-server && yarn build
+    cd packages/happy-agent && yarn build
+    ```
+  </Step>
+</Steps>
+
+## Next Steps
+
+- Set up your [development environment](/development/setup)
+- Learn about [contribution guidelines](/development/contributing)
+- Understand the [monorepo structure](/development/monorepo-structure)

@@ -1,0 +1,315 @@
+---
+title: 'CLI Usage Guide'
+description: 'Complete guide to using the Happy CLI for mobile AI coding'
+icon: 'terminal'
+---
+
+Learn how to use Happy CLI to control AI coding agents from your mobile device.
+
+## Installation
+
+<Steps>
+  <Step title="Install via npm">
+    Install Happy globally using npm:
+    
+    ```bash
+    npm install -g happy-coder
+    ```
+    
+    **Requirements:**
+    - Node.js >= 20.0.0
+    - Claude CLI installed for Claude sessions
+    - Gemini CLI for Gemini sessions
+  </Step>
+  
+  <Step title="Verify installation">
+    Check that Happy is installed correctly:
+    
+    ```bash
+    happy --version
+    ```
+  </Step>
+</Steps>
+
+## Basic Usage
+
+### Starting a Claude Session
+
+```bash
+happy
+```
+
+This will:
+1. Start a Claude Code session
+2. Display a QR code to connect from your mobile device
+3. Enable real-time session sharing between desktop and mobile
+
+**Output:**
+```
+Starting Happy background service...
+Session created: abc123
+Scan QR code with Happy mobile app:
+[QR CODE]
+Waiting for commands from mobile...
+```
+
+### Starting Other Agents
+
+<CodeGroup>
+```bash Gemini
+happy gemini
+```
+
+```bash Codex
+happy codex
+```
+
+```bash Generic ACP
+happy acp
+```
+</CodeGroup>
+
+## Command Reference
+
+### Main Commands
+
+<AccordionGroup>
+  <Accordion title="happy - Start Claude session (default)">
+    Starts a Claude Code session with mobile control.
+    
+    **Options:**
+    - `-m, --model <model>` - Claude model (default: sonnet)
+    - `-p, --permission-mode <mode>` - Permission mode: auto, default, or plan
+    - `--claude-env KEY=VALUE` - Set environment variable for Claude
+    - `--claude-arg ARG` - Pass argument to Claude CLI
+    - `--chrome` - Enable Chrome browser access
+    - `--no-chrome` - Disable Chrome (overrides default)
+    - `--no-sandbox` - Disable sandbox for this session
+    - `--yolo` - Skip all permissions (same as --dangerously-skip-permissions)
+    - `--resume` - Resume a previous session
+    
+    **Examples:**
+    ```bash
+    # Start with chrome enabled
+    happy --chrome
+    
+    # Use custom API endpoint
+    happy --claude-env ANTHROPIC_BASE_URL=http://127.0.0.1:3456
+    
+    # Resume previous session
+    happy --resume
+    
+    # Skip all permissions
+    happy --yolo
+    ```
+  </Accordion>
+  
+  <Accordion title="happy gemini - Start Gemini session">
+    Starts a Gemini CLI session with remote control.
+    
+    **First time setup:**
+    ```bash
+    # Authenticate with Google
+    happy connect gemini
+    ```
+    
+    **Model management:**
+    ```bash
+    # Set default model
+    happy gemini model set gemini-2.5-pro
+    
+    # Show current model
+    happy gemini model get
+    ```
+    
+    **Available models:**
+    - `gemini-2.5-pro`
+    - `gemini-2.5-flash`
+    - `gemini-2.5-flash-lite`
+    
+    **Google Workspace setup:**
+    ```bash
+    # Set Google Cloud Project ID (required for Workspace accounts)
+    happy gemini project set your-project-id
+    
+    # Show current project
+    happy gemini project get
+    ```
+  </Accordion>
+  
+  <Accordion title="happy codex - Start Codex session">
+    Starts a Codex mode session.
+    
+    ```bash
+    happy codex
+    ```
+  </Accordion>
+  
+  <Accordion title="happy acp - Generic ACP agent">
+    Run any ACP-compatible agent.
+    
+    **Built-in agents:**
+    ```bash
+    # Run Gemini via ACP
+    happy acp gemini
+    
+    # Run OpenCode via ACP
+    happy acp opencode
+    
+    # Show verbose logs
+    happy acp opencode --verbose
+    ```
+    
+    **Custom commands:**
+    ```bash
+    # Run custom ACP-compatible command
+    happy acp -- custom-agent --flag value
+    ```
+  </Accordion>
+</AccordionGroup>
+
+### Utility Commands
+
+<CardGroup cols={2}>
+  <Card title="Authentication" icon="key" href="/guides/authentication">
+    Manage Happy authentication
+    ```bash
+    happy auth [login|logout|status]
+    ```
+  </Card>
+  
+  <Card title="Connect AI Vendors" icon="plug" href="/guides/gemini-setup">
+    Store AI vendor API keys
+    ```bash
+    happy connect [gemini|claude|codex]
+    ```
+  </Card>
+  
+  <Card title="Sandbox Config" icon="lock" href="/guides/sandbox-configuration">
+    Configure runtime restrictions
+    ```bash
+    happy sandbox [configure|status|disable]
+    ```
+  </Card>
+  
+  <Card title="Daemon Management" icon="server" href="/guides/daemon-mode">
+    Manage background service
+    ```bash
+    happy daemon [start|stop|status]
+    ```
+  </Card>
+  
+  <Card title="Send Notifications" icon="bell">
+    Send push to mobile devices
+    ```bash
+    happy notify -p "message" [-t "title"]
+    ```
+  </Card>
+  
+  <Card title="Diagnostics" icon="stethoscope">
+    System troubleshooting
+    ```bash
+    happy doctor
+    ```
+  </Card>
+</CardGroup>
+
+## Global Options
+
+| Option | Description |
+|--------|-------------|
+| `-h, --help` | Show help information |
+| `-v, --version` | Show version number |
+| `--no-sandbox` | Disable sandbox for current run |
+
+## Environment Variables
+
+### Happy Configuration
+
+```bash
+# Custom server URL (default: https://api.cluster-fluster.com)
+export HAPPY_SERVER_URL=http://localhost:3005
+
+# Custom web app URL (default: https://app.happy.engineering)
+export HAPPY_WEBAPP_URL=http://localhost:3000
+
+# Custom home directory (default: ~/.happy)
+export HAPPY_HOME_DIR=~/.happy-custom
+
+# Disable sleep prevention on macOS
+export HAPPY_DISABLE_CAFFEINATE=true
+
+# Enable experimental features
+export HAPPY_EXPERIMENTAL=true
+```
+
+### Gemini Configuration
+
+```bash
+# Override default Gemini model
+export GEMINI_MODEL=gemini-2.5-flash
+
+# Google Cloud Project ID (for Workspace accounts)
+export GOOGLE_CLOUD_PROJECT=your-project-id
+```
+
+## Tips & Best Practices
+
+<AccordionGroup>
+  <Accordion title="Performance Tips">
+    - Use `--yolo` for rapid prototyping (skips permission checks)
+    - Enable `--chrome` when you need browser automation
+    - Use lighter models (`gemini-2.5-flash-lite`) for faster responses
+  </Accordion>
+  
+  <Accordion title="Session Management">
+    - The daemon auto-starts on first `happy` command
+    - Use `happy --resume` to continue previous sessions
+    - Check daemon status with `happy daemon status`
+  </Accordion>
+  
+  <Accordion title="Working with Multiple Models">
+    - Switch between models using `happy gemini model set <model>`
+    - Each model has different speed/quality tradeoffs
+    - Use flash models for quick iterations
+  </Accordion>
+  
+  <Accordion title="Troubleshooting">
+    - Run `happy doctor` to diagnose issues
+    - Check logs with `happy daemon logs`
+    - Use `happy doctor clean` to kill runaway processes
+  </Accordion>
+</AccordionGroup>
+
+## Running from Source
+
+For development:
+
+```bash
+# From repository root
+yarn cli --help
+
+# From package directory
+cd packages/happy-cli
+yarn cli --help
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Setup Authentication" icon="mobile" href="/guides/authentication">
+    Connect your mobile device via QR code
+  </Card>
+  
+  <Card title="Configure Daemon" icon="server" href="/guides/daemon-mode">
+    Learn about background service management
+  </Card>
+  
+  <Card title="Setup Gemini" icon="sparkles" href="/guides/gemini-setup">
+    Configure Gemini for Google Workspace
+  </Card>
+  
+  <Card title="Sandbox Security" icon="shield" href="/guides/sandbox-configuration">
+    Configure filesystem and network restrictions
+  </Card>
+</CardGroup>

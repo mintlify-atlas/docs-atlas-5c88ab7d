@@ -1,0 +1,341 @@
+---
+title: Development Setup
+description: Get your local development environment ready for contributing to Happy Coder
+---
+
+## Prerequisites
+
+Before you begin, ensure you have the following installed:
+
+- **Node.js 20+** - Required for all packages
+- **Yarn 1.22.22** - Package manager (not npm)
+- **Git** - Version control
+
+For specific packages, you may also need:
+
+- **FFmpeg** - For happy-server media processing
+- **Python 3** - For happy-server
+- **PostgreSQL** - For happy-server database
+- **Redis** - For happy-server caching and pub/sub
+- **Docker** - For running local services
+
+<Note>
+  This project uses **Yarn workspaces** for monorepo management. Always use `yarn` instead of `npm`.
+</Note>
+
+## Quick Start
+
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/slopus/happy.git
+    cd happy
+    ```
+  </Step>
+
+  <Step title="Install dependencies">
+    From the repository root, install all workspace dependencies:
+    
+    ```bash
+    yarn install
+    ```
+    
+    This will install dependencies for all packages in the monorepo.
+  </Step>
+
+  <Step title="Build packages">
+    Build shared packages that other packages depend on:
+    
+    ```bash
+    # Build happy-wire (shared types)
+    cd packages/happy-wire
+    yarn build
+    
+    # Build happy-cli
+    cd ../happy-cli
+    yarn build
+    ```
+  </Step>
+
+  <Step title="Verify setup">
+    Run type checking to ensure everything is set up correctly:
+    
+    ```bash
+    # From repository root
+    cd packages/happy-cli
+    yarn typecheck
+    
+    cd ../happy-app
+    yarn typecheck
+    ```
+  </Step>
+</Steps>
+
+## Package-Specific Setup
+
+### Happy CLI
+
+The CLI can be run directly from source for development:
+
+```bash
+cd packages/happy-cli
+
+# Run from source
+yarn cli --help
+yarn cli codex
+
+# Or use the built binary
+node ./bin/happy.mjs --help
+```
+
+#### Environment Variants
+
+The CLI supports development and stable variants:
+
+```bash
+# Development variant (uses ~/.happy-dev)
+yarn dev:daemon:start
+yarn dev:daemon:status
+yarn dev:daemon:stop
+
+# Stable variant (uses ~/.happy)
+yarn stable:daemon:start
+yarn stable:daemon:status
+yarn stable:daemon:stop
+```
+
+### Happy App
+
+For the React Native mobile and web app:
+
+```bash
+cd packages/happy-app
+
+# Start Expo dev server
+yarn start
+
+# Run on specific platforms
+yarn ios          # iOS simulator
+yarn android      # Android emulator
+yarn web          # Web browser
+
+# Generate native directories
+yarn prebuild
+```
+
+#### Environment Variants
+
+```bash
+# Development variant
+yarn ios:dev
+yarn android:dev
+yarn start:dev
+
+# Preview variant
+yarn ios:preview
+yarn android:preview
+yarn start:preview
+
+# Production variant
+yarn ios:production
+yarn android:production
+yarn start:production
+```
+
+#### macOS Desktop (Tauri)
+
+```bash
+# Development with hot reload
+yarn tauri:dev
+
+# Build variants
+yarn tauri:build:dev
+yarn tauri:build:preview
+yarn tauri:build:production
+```
+
+### Happy Server
+
+<Steps>
+  <Step title="Start PostgreSQL">
+    ```bash
+    cd packages/happy-server
+    yarn db
+    ```
+  </Step>
+
+  <Step title="Start Redis">
+    ```bash
+    yarn redis
+    ```
+  </Step>
+
+  <Step title="Generate Prisma client">
+    ```bash
+    yarn generate
+    ```
+  </Step>
+
+  <Step title="Run migrations">
+    ```bash
+    yarn migrate
+    ```
+  </Step>
+
+  <Step title="Start the server">
+    ```bash
+    yarn dev
+    ```
+    
+    The server will start on port 3005.
+  </Step>
+</Steps>
+
+#### Optional: S3 Storage (MinIO)
+
+```bash
+# Start MinIO
+yarn s3
+
+# Initialize bucket
+yarn s3:init
+
+# Stop MinIO
+yarn s3:down
+```
+
+### Happy Agent
+
+The agent CLI for remote control:
+
+```bash
+cd packages/happy-agent
+
+# Run from source
+yarn dev
+
+# Build
+yarn build
+```
+
+### Happy Wire
+
+Shared types and schemas package:
+
+```bash
+cd packages/happy-wire
+
+# Build
+yarn build
+
+# Type check
+yarn typecheck
+
+# Test
+yarn test
+```
+
+## Testing
+
+Each package has its own test setup:
+
+```bash
+# Happy CLI
+cd packages/happy-cli
+yarn test
+
+# Happy App
+cd packages/happy-app
+yarn test
+
+# Happy Server
+cd packages/happy-server
+yarn test
+
+# Happy Agent
+cd packages/happy-agent
+yarn test
+
+# Happy Wire
+cd packages/happy-wire
+yarn test
+```
+
+<Note>
+  Tests use **Vitest**. The happy-cli tests make real API calls and don't use mocks.
+</Note>
+
+## Troubleshooting
+
+### "Module not found" errors
+
+**Solution**: Build the shared packages first (happy-wire, happy-cli):
+
+```bash
+cd packages/happy-wire && yarn build
+cd ../happy-cli && yarn build
+```
+
+### Yarn workspace resolution issues
+
+**Solution**: Clear and reinstall:
+
+```bash
+# From repository root
+rm -rf node_modules packages/*/node_modules
+rm yarn.lock
+yarn install
+```
+
+### TypeScript errors in happy-app
+
+**Solution**: Regenerate native directories:
+
+```bash
+cd packages/happy-app
+yarn prebuild
+```
+
+### Database migration errors
+
+**Solution**: Reset the database:
+
+```bash
+cd packages/happy-server
+yarn migrate:reset
+```
+
+### Port already in use (3005)
+
+**Solution**: The dev script automatically kills processes on port 3005, but you can manually do:
+
+```bash
+lsof -ti tcp:3005 | xargs kill -9
+```
+
+### Prisma client out of sync
+
+**Solution**: Regenerate the client:
+
+```bash
+cd packages/happy-server
+yarn generate
+```
+
+### FFmpeg or Python not found
+
+**Solution**: Install system dependencies:
+
+```bash
+# macOS
+brew install ffmpeg python3
+
+# Ubuntu/Debian
+sudo apt-get install ffmpeg python3
+```
+
+## Next Steps
+
+- Learn about the [monorepo structure](/development/monorepo-structure)
+- Explore the [package relationships](/development/packages)
+- Read the [contribution guidelines](/development/contributing)

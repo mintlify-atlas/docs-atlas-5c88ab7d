@@ -1,0 +1,554 @@
+---
+title: Contributing Guidelines
+description: How to contribute code, report issues, and collaborate on Happy Coder
+---
+
+## Getting Started
+
+Thank you for your interest in contributing to Happy Coder! This guide will help you get started.
+
+<Card title="First Time?" icon="rocket">
+  Start by reading the [development setup guide](/development/setup) and [monorepo structure](/development/monorepo-structure) to understand the project architecture.
+</Card>
+
+## Ways to Contribute
+
+<CardGroup cols={2}>
+  <Card title="Report Bugs" icon="bug">
+    Found an issue? Report it on [GitHub Issues](https://github.com/slopus/happy/issues)
+  </Card>
+  <Card title="Submit Code" icon="code">
+    Fix bugs, add features, or improve documentation via pull requests
+  </Card>
+  <Card title="Improve Docs" icon="book">
+    Help make the documentation better at [slopus/slopus.github.io](https://github.com/slopus/slopus.github.io)
+  </Card>
+  <Card title="Share Feedback" icon="message">
+    Join our [Discord community](https://discord.gg/fX9WBAhyfD) to discuss ideas
+  </Card>
+</CardGroup>
+
+## Development Workflow
+
+<Steps>
+  <Step title="Fork and clone">
+    Fork the repository on GitHub and clone your fork:
+    
+    ```bash
+    git clone https://github.com/YOUR_USERNAME/happy.git
+    cd happy
+    ```
+  </Step>
+
+  <Step title="Create a branch">
+    Create a feature branch from `main`:
+    
+    ```bash
+    git checkout -b feature/your-feature-name
+    # or
+    git checkout -b fix/your-bug-fix
+    ```
+  </Step>
+
+  <Step title="Install dependencies">
+    ```bash
+    yarn install
+    ```
+  </Step>
+
+  <Step title="Make your changes">
+    Make your changes following the code style guidelines for the specific package you're working on.
+  </Step>
+
+  <Step title="Test your changes">
+    Run tests and type checking:
+    
+    ```bash
+    # For happy-cli
+    cd packages/happy-cli
+    yarn typecheck
+    yarn test
+    
+    # For happy-app
+    cd packages/happy-app
+    yarn typecheck
+    yarn test
+    
+    # For happy-server
+    cd packages/happy-server
+    yarn build  # Runs tsc --noEmit
+    yarn test
+    ```
+  </Step>
+
+  <Step title="Commit your changes">
+    Write clear, descriptive commit messages:
+    
+    ```bash
+    git add .
+    git commit -m "fix: resolve issue with session persistence"
+    ```
+  </Step>
+
+  <Step title="Push and create PR">
+    ```bash
+    git push origin feature/your-feature-name
+    ```
+    
+    Then create a pull request on GitHub.
+  </Step>
+</Steps>
+
+## Code Style Guidelines
+
+### General Principles
+
+All packages follow these principles:
+
+- **TypeScript strict mode** - All code must be fully typed
+- **No untyped code** - Explicit types for parameters and return values
+- **Functional patterns** - Prefer functions over classes
+- **Named exports** - Avoid default exports except for main functions
+- **Imports at top** - Never import modules mid-code
+
+### Package-Specific Conventions
+
+<Tabs>
+  <Tab title="happy-cli">
+    **Indentation**: Varies (follow existing)
+    
+    **Import alias**: `@/` → `src/`
+    
+    **Code style**:
+    - Strict typing, no untyped code
+    - As few classes as possible
+    - Comprehensive JSDoc comments
+    - File-based logging (never console for debugging)
+    - No small getter/setter functions
+    - Avoid excessive `if` statements
+    
+    **Example**:
+    ```typescript
+    import { logger } from '@/ui/logger';
+    import { ApiClient } from '@/api/api';
+    
+    /**
+     * Creates a new session with the server
+     * @param name - Session name
+     * @param workingDirectory - Working directory path
+     * @returns Session ID
+     */
+    export async function createSession(
+      name: string,
+      workingDirectory: string
+    ): Promise<string> {
+      logger.debug('Creating session', { name, workingDirectory });
+      // Implementation
+    }
+    ```
+  </Tab>
+
+  <Tab title="happy-app">
+    **Indentation**: 4 spaces
+    
+    **Import alias**: `@/*` → `./sources/*`
+    
+    **Code style**:
+    - Use Unistyles for all styling (never StyleSheet)
+    - All user strings through `t()` function (i18n required)
+    - Never use React Native Alert (use `@sources/modal`)
+    - Always wrap pages in `memo`
+    - Styles at end of file
+    - Use `useHappyAction` for async operations
+    
+    **Example**:
+    ```typescript
+    import { memo } from 'react';
+    import { View, Text } from 'react-native';
+    import { StyleSheet } from 'react-native-unistyles';
+    import { t } from '@/text';
+    
+    const SettingsScreen = memo(() => {
+      return (
+        <View style={styles.container}>
+          <Text style={styles.title}>{t('settings.title')}</Text>
+        </View>
+      );
+    });
+    
+    const styles = StyleSheet.create((theme) => ({
+      container: {
+        flex: 1,
+        backgroundColor: theme.colors.background,
+      },
+      title: {
+        fontSize: 24,
+        color: theme.colors.typography,
+      },
+    }));
+    
+    export default SettingsScreen;
+    ```
+  </Tab>
+
+  <Tab title="happy-server">
+    **Indentation**: 4 spaces
+    
+    **Import alias**: `@/` → `sources/`
+    
+    **Code style**:
+    - Functional and declarative patterns
+    - Avoid classes and enums
+    - Prefer interfaces over types
+    - All operations must be idempotent
+    - Use `inTx` for transactions
+    - Never create migrations (humans only)
+    
+    **Example**:
+    ```typescript
+    import { db } from '@/storage/db';
+    import { inTx } from '@/storage/inTx';
+    
+    interface CreateSessionInput {
+        userId: string;
+        name: string;
+        tag: string;
+    }
+    
+    /**
+     * Creates a new session or returns existing one if tag matches.
+     * This operation is idempotent.
+     */
+    export async function createSession(input: CreateSessionInput) {
+        return inTx(async (tx) => {
+            // Check for existing session
+            const existing = await tx.session.findFirst({
+                where: { userId: input.userId, tag: input.tag },
+            });
+            
+            if (existing) {
+                return existing;
+            }
+            
+            // Create new session
+            return tx.session.create({
+                data: input,
+            });
+        });
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Testing Guidelines
+
+### Unit Tests
+
+All packages use **Vitest** for testing:
+
+```typescript
+import { describe, it, expect } from 'vitest';
+import { calculateBackoff } from './time';
+
+describe('calculateBackoff', () => {
+  it('should calculate exponential backoff correctly', () => {
+    expect(calculateBackoff(0)).toBe(1000);
+    expect(calculateBackoff(1)).toBe(2000);
+    expect(calculateBackoff(2)).toBe(4000);
+  });
+
+  it('should cap at maximum backoff', () => {
+    expect(calculateBackoff(10)).toBeLessThanOrEqual(30000);
+  });
+});
+```
+
+### Integration Tests
+
+**happy-cli** tests make real API calls (no mocking):
+
+```typescript
+import { describe, it, expect } from 'vitest';
+import { ApiClient } from './api';
+
+describe('ApiClient', () => {
+  it('should authenticate successfully', async () => {
+    const client = new ApiClient();
+    const token = await client.authenticate();
+    expect(token).toBeTruthy();
+  });
+});
+```
+
+### Running Tests
+
+```bash
+# All tests
+yarn test
+
+# Watch mode
+yarn test --watch
+
+# Coverage
+yarn test --coverage
+
+# Specific file
+yarn test src/api/auth.test.ts
+```
+
+## Documentation
+
+### Code Documentation
+
+Use JSDoc comments for functions:
+
+```typescript
+/**
+ * Encrypts a message using TweetNaCl
+ * @param message - Plain text message to encrypt
+ * @param publicKey - Recipient's public key (32 bytes)
+ * @param secretKey - Sender's secret key (32 bytes)
+ * @returns Encrypted message as base64 string
+ * @throws {Error} If encryption fails
+ */
+export function encryptMessage(
+  message: string,
+  publicKey: Uint8Array,
+  secretKey: Uint8Array
+): string {
+  // Implementation
+}
+```
+
+### User Documentation
+
+Documentation lives in a separate repository:
+
+- **Docs repo**: [github.com/slopus/slopus.github.io](https://github.com/slopus/slopus.github.io)
+- **Live site**: [happy.engineering/docs](https://happy.engineering/docs/)
+
+To contribute to docs:
+
+1. Fork and clone the docs repository
+2. Edit Mintlify MDX files
+3. Test locally with `mintlify dev`
+4. Submit a pull request
+
+## Commit Message Format
+
+Use [Conventional Commits](https://www.conventionalcommits.org/):
+
+```
+<type>(<scope>): <description>
+
+[optional body]
+
+[optional footer]
+```
+
+**Types**:
+- `feat`: New feature
+- `fix`: Bug fix
+- `docs`: Documentation changes
+- `style`: Code style changes (formatting)
+- `refactor`: Code refactoring
+- `test`: Adding or updating tests
+- `chore`: Maintenance tasks
+
+**Examples**:
+
+```bash
+feat(cli): add session resumption support
+fix(server): resolve race condition in session creation
+docs: update contributing guidelines
+refactor(app): simplify authentication flow
+test(cli): add tests for encryption module
+chore: upgrade dependencies
+```
+
+## Pull Request Process
+
+### Before Submitting
+
+<Checklist>
+  - [ ] Tests pass: `yarn test`
+  - [ ] Type checking passes: `yarn typecheck`
+  - [ ] Code follows style guidelines
+  - [ ] Commits follow conventional format
+  - [ ] Documentation updated (if needed)
+  - [ ] No merge conflicts with `main`
+</Checklist>
+
+### PR Description Template
+
+```markdown
+## Description
+Brief description of what this PR does
+
+## Type of Change
+- [ ] Bug fix (non-breaking change which fixes an issue)
+- [ ] New feature (non-breaking change which adds functionality)
+- [ ] Breaking change (fix or feature that would cause existing functionality to not work as expected)
+- [ ] Documentation update
+
+## Testing
+How has this been tested?
+
+## Screenshots (if applicable)
+
+## Checklist
+- [ ] My code follows the code style of this project
+- [ ] I have added tests that prove my fix is effective or that my feature works
+- [ ] All new and existing tests pass
+- [ ] I have updated the documentation accordingly
+```
+
+### Review Process
+
+1. **Automated checks** run on all PRs (tests, linting)
+2. **Maintainer review** - At least one maintainer must approve
+3. **Address feedback** - Make requested changes
+4. **Merge** - Maintainers will merge when approved
+
+## Release Process
+
+Releases are managed by maintainers using the monorepo release script:
+
+```bash
+# Interactive release
+yarn release
+
+# Specific package
+yarn release happy-cli
+yarn release happy-app
+```
+
+### Versioning
+
+We follow [Semantic Versioning](https://semver.org/):
+
+- **Major** (1.0.0): Breaking changes
+- **Minor** (0.1.0): New features (backward compatible)
+- **Patch** (0.0.1): Bug fixes
+
+## Community Guidelines
+
+### Code of Conduct
+
+Be respectful, inclusive, and constructive:
+
+- Use welcoming and inclusive language
+- Be respectful of differing viewpoints and experiences
+- Gracefully accept constructive criticism
+- Focus on what is best for the community
+- Show empathy towards other community members
+
+### Getting Help
+
+<CardGroup cols={2}>
+  <Card title="Discord" icon="discord">
+    Join our [Discord server](https://discord.gg/fX9WBAhyfD) for discussions
+  </Card>
+  <Card title="GitHub Issues" icon="github">
+    Report bugs or request features on [GitHub](https://github.com/slopus/happy/issues)
+  </Card>
+  <Card title="Documentation" icon="book">
+    Check the [docs](https://happy.engineering/docs/) for guides and references
+  </Card>
+  <Card title="Twitter" icon="twitter">
+    Follow updates and announcements on Twitter
+  </Card>
+</CardGroup>
+
+### Recognition
+
+Contributors are recognized in:
+
+- GitHub Contributors list
+- Release notes
+- Community shoutouts
+
+## Troubleshooting Contributions
+
+### Common Issues
+
+<AccordionGroup>
+  <Accordion title="Tests failing on CI but passing locally">
+    **Cause**: Environment differences
+    
+    **Solution**:
+    - Ensure all dependencies are installed: `yarn install`
+    - Clear build cache: `yarn build`
+    - Check Node.js version matches CI (Node 20+)
+  </Accordion>
+
+  <Accordion title="Type errors after updating dependencies">
+    **Solution**:
+    ```bash
+    # Rebuild all packages
+    cd packages/happy-wire && yarn build
+    cd ../happy-cli && yarn build
+    
+    # Regenerate Prisma client (if server)
+    cd ../happy-server && yarn generate
+    ```
+  </Accordion>
+
+  <Accordion title="Yarn workspace resolution errors">
+    **Solution**:
+    ```bash
+    # Clean install
+    rm -rf node_modules packages/*/node_modules yarn.lock
+    yarn install
+    ```
+  </Accordion>
+
+  <Accordion title="Can't run CLI after making changes">
+    **Solution**:
+    ```bash
+    cd packages/happy-cli
+    yarn build  # Must build before running binary
+    node ./bin/happy.mjs --help
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Security
+
+### Reporting Security Issues
+
+**Do not** open public GitHub issues for security vulnerabilities.
+
+Instead:
+
+1. Email security@happy.engineering with details
+2. Include steps to reproduce
+3. Wait for maintainer response before public disclosure
+
+### Security Best Practices
+
+- Never commit secrets, API keys, or credentials
+- Use environment variables for sensitive config
+- Keep dependencies updated
+- Follow principle of least privilege
+- Use end-to-end encryption for sensitive data
+
+## License
+
+By contributing to Happy Coder, you agree that your contributions will be licensed under the MIT License.
+
+See the [LICENSE](https://github.com/slopus/happy/blob/main/LICENCE) file for details.
+
+## Next Steps
+
+<CardGroup cols={3}>
+  <Card title="Setup Guide" icon="wrench" href="/development/setup">
+    Get your dev environment ready
+  </Card>
+  <Card title="Packages" icon="boxes" href="/development/packages">
+    Learn about each package
+  </Card>
+  <Card title="Architecture" icon="sitemap" href="/development/monorepo-structure">
+    Understand the monorepo
+  </Card>
+</CardGroup>

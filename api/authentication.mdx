@@ -1,0 +1,325 @@
+---
+title: 'Authentication'
+description: 'Authentication endpoints and cryptographic challenge-response flow'
+---
+
+## Overview
+
+The Happy API uses cryptographic challenge-response authentication with Ed25519 signatures. Most endpoints require `Authorization: Bearer <token>` header.
+
+## Authentication Flow
+
+```mermaid
+sequenceDiagram
+    participant CLI as CLI/Client
+    participant Server
+    participant DB as Database
+
+    CLI->>CLI: Generate Ed25519 keypair
+    CLI->>CLI: Sign challenge with private key
+    CLI->>Server: POST /v1/auth<br/>{publicKey, challenge, signature}
+    Server->>Server: Verify signature
+    Server->>DB: Upsert account by publicKey
+    Server->>CLI: {success: true, token: "..."}
+    CLI->>Server: Subsequent requests<br/>Authorization: Bearer <token>
+```
+
+## Direct Authentication
+
+### POST /v1/auth
+
+Authenticate with public key signature.
+
+<ParamField body="publicKey" type="string" required>
+  Base64-encoded Ed25519 public key (32 bytes)
+</ParamField>
+
+<ParamField body="challenge" type="string" required>
+  Base64-encoded challenge bytes
+</ParamField>
+
+<ParamField body="signature" type="string" required>
+  Base64-encoded Ed25519 signature of challenge
+</ParamField>
+
+<ResponseField name="success" type="boolean">
+  Whether authentication succeeded
+</ResponseField>
+
+<ResponseField name="token" type="string">
+  JWT bearer token for API access
+</ResponseField>
+
+#### Example Request
+
+```bash
+curl -X POST https://api.happy-servers.com/v1/auth \
+  -H "Content-Type: application/json" \
+  -d '{
+    "publicKey": "Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYg==",
+    "challenge": "Y2hhbGxlbmdlYnl0ZXM=",
+    "signature": "c2lnbmF0dXJlYnl0ZXNzaWduYXR1cmVieXRlc3NpZ25hdHVyZWJ5dGVzc2lnbmF0dXJlYnl0ZXNzaWduYXR1cmVieXRlcw=="
+  }'
+```
+
+#### Example Response
+
+```json
+{
+  "success": true,
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+}
+```
+
+#### Error Responses
+
+<ResponseField name="error" type="string">
+  Error message
+</ResponseField>
+
+**401 Unauthorized** - Invalid signature
+```json
+{
+  "error": "Invalid signature"
+}
+```
+
+## Terminal Authentication Flow
+
+For terminal/CLI authentication, use the terminal auth request flow which allows mobile app approval.
+
+### POST /v1/auth/request
+
+Create terminal auth request (displays QR code).
+
+<ParamField body="publicKey" type="string" required>
+  Base64-encoded X25519 public key for encryption
+</ParamField>
+
+<ParamField body="supportsV2" type="boolean">
+  Whether client supports v2 protocol (default: false)
+</ParamField>
+
+<ResponseField name="state" type="string">
+  Either `"requested"` (pending approval) or `"authorized"` (already approved)
+</ResponseField>
+
+<ResponseField name="token" type="string">
+  JWT token (only present when state is "authorized")
+</ResponseField>
+
+<ResponseField name="response" type="string">
+  Encrypted response data (only present when state is "authorized")
+</ResponseField>
+
+#### Example Request
+
+```bash
+curl -X POST https://api.happy-servers.com/v1/auth/request \
+  -H "Content-Type: application/json" \
+  -d '{
+    "publicKey": "YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXphYmNkZWY=",
+    "supportsV2": true
+  }'
+```
+
+#### Example Response (Pending)
+
+```json
+{
+  "state": "requested"
+}
+```
+
+#### Example Response (Authorized)
+
+```json
+{
+  "state": "authorized",
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "response": "ZW5jcnlwdGVkUmVzcG9uc2VEYXRh"
+}
+```
+
+### GET /v1/auth/request/status
+
+Poll for terminal auth request status.
+
+<ParamField query="publicKey" type="string" required>
+  Base64-encoded public key from the auth request
+</ParamField>
+
+<ResponseField name="status" type="string">
+  One of: `"not_found"`, `"pending"`, `"authorized"`
+</ResponseField>
+
+<ResponseField name="supportsV2" type="boolean">
+  Whether the request supports v2 protocol
+</ResponseField>
+
+#### Example Request
+
+```bash
+curl "https://api.happy-servers.com/v1/auth/request/status?publicKey=YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXphYmNkZWY="
+```
+
+#### Example Response
+
+```json
+{
+  "status": "pending",
+  "supportsV2": true
+}
+```
+
+### POST /v1/auth/response
+
+Approve terminal auth request (called by mobile app).
+
+**Authentication Required**: Bearer token
+
+<ParamField body="response" type="string" required>
+  Encrypted response data for the terminal
+</ParamField>
+
+<ParamField body="publicKey" type="string" required>
+  Base64-encoded public key from the auth request
+</ParamField>
+
+<ResponseField name="success" type="boolean">
+  Whether the response was recorded
+</ResponseField>
+
+#### Example Request
+
+```bash
+curl -X POST https://api.happy-servers.com/v1/auth/response \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "response": "ZW5jcnlwdGVkUmVzcG9uc2VEYXRh",
+    "publicKey": "YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXphYmNkZWY="
+  }'
+```
+
+#### Example Response
+
+```json
+{
+  "success": true
+}
+```
+
+#### Error Responses
+
+**401 Unauthorized** - Invalid public key
+```json
+{
+  "error": "Invalid public key"
+}
+```
+
+**404 Not Found** - Auth request not found
+```json
+{
+  "error": "Request not found"
+}
+```
+
+## Account Linking Flow
+
+Similar to terminal auth but for linking accounts.
+
+### POST /v1/auth/account/request
+
+Create account auth request for linking.
+
+<ParamField body="publicKey" type="string" required>
+  Base64-encoded X25519 public key
+</ParamField>
+
+<ResponseField name="state" type="string">
+  Either `"requested"` or `"authorized"`
+</ResponseField>
+
+<ResponseField name="token" type="string">
+  JWT token (only when authorized)
+</ResponseField>
+
+<ResponseField name="response" type="string">
+  Encrypted response (only when authorized)
+</ResponseField>
+
+### POST /v1/auth/account/response
+
+Approve account auth request.
+
+**Authentication Required**: Bearer token
+
+<ParamField body="response" type="string" required>
+  Encrypted response data
+</ParamField>
+
+<ParamField body="publicKey" type="string" required>
+  Base64-encoded public key from the request
+</ParamField>
+
+<ResponseField name="success" type="boolean">
+  Whether the response was recorded
+</ResponseField>
+
+## Cryptographic Details
+
+### Signature Verification
+
+The server uses `tweetnacl.sign.detached.verify()` to verify Ed25519 signatures:
+
+```typescript
+const publicKey = base64Decode(request.publicKey)  // 32 bytes
+const challenge = base64Decode(request.challenge)
+const signature = base64Decode(request.signature)  // 64 bytes
+const isValid = tweetnacl.sign.detached.verify(challenge, signature, publicKey)
+```
+
+### Account Creation
+
+Accounts are identified by the hex-encoded public key:
+
+```typescript
+const publicKeyHex = encodeHex(publicKey)
+const user = await db.account.upsert({
+  where: { publicKey: publicKeyHex },
+  update: { updatedAt: new Date() },
+  create: { publicKey: publicKeyHex }
+})
+```
+
+### Token Generation
+
+JWT tokens are created with the user ID:
+
+```typescript
+const token = await auth.createToken(user.id)
+```
+
+For terminal auth, tokens include the session scope:
+
+```typescript
+const token = await auth.createToken(accountId, { session: authRequestId })
+```
+
+## Security Considerations
+
+- Public keys must be exactly 32 bytes (Ed25519) or 32 bytes (X25519)
+- Signatures must be 64 bytes (Ed25519)
+- Challenge-response prevents replay attacks
+- Terminal auth uses encrypted responses via X25519 box
+- All auth requests are idempotent (upsert pattern)
+
+## Error Codes
+
+| Status | Error | Description |
+|--------|-------|-------------|
+| 401 | Invalid signature | Signature verification failed |
+| 401 | Invalid public key | Public key length incorrect |
+| 404 | Request not found | Auth request doesn't exist |

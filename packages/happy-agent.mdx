@@ -1,0 +1,322 @@
+---
+title: "happy-agent Package"
+description: "Lightweight CLI client for remote agent control without full agent installation"
+---
+
+## Overview
+
+The `happy-agent` package (published as `@slopus/agent`) is a lightweight CLI tool for controlling Happy Coder agents remotely. Unlike happy-cli which includes full agent implementations, happy-agent is a minimal client focused solely on remote control capabilities.
+
+<Info>
+This is a lightweight alternative to happy-cli for users who only need remote control features without running local agents.
+</Info>
+
+## Package Information
+
+- **Package Name**: `@slopus/agent`
+- **Published As**: `@slopus/agent` (on npm)
+- **Version**: 0.1.0
+- **License**: MIT
+- **Repository**: [slopus/happy](https://github.com/slopus/happy/tree/main/packages/happy-agent)
+
+## Purpose & Scope
+
+Happy Agent serves as a minimal remote control client:
+
+- **Remote Control Only**: Control existing agent sessions without running agents locally
+- **Lightweight**: Minimal dependencies compared to happy-cli
+- **Authentication**: QR code-based pairing with Happy server
+- **Real-time Updates**: WebSocket connection for session monitoring
+- **Cross-platform**: Works on any Node.js-supported platform
+
+Use happy-agent when:
+- You don't need to run AI agents locally
+- You want to monitor and control existing sessions
+- You need a minimal installation footprint
+- You're deploying on resource-constrained environments
+
+## Installation
+
+```bash
+npm install -g @slopus/agent
+```
+
+Or run directly with npx:
+
+```bash
+npx @slopus/agent
+```
+
+## Binary Executable
+
+The package provides a single CLI binary:
+
+- `happy-agent` - Main CLI for agent control
+
+## Package Exports
+
+### Main Entry Point
+```typescript
+import { ... } from '@slopus/agent'
+// or
+const agent = require('@slopus/agent')
+```
+
+Supports both ESM (`import`) and CommonJS (`require`) with full TypeScript types.
+
+## Key Dependencies
+
+### Communication
+- `socket.io-client` ^4.8.1 - Real-time WebSocket communication
+- `axios` ^1.13.2 - HTTP client for API requests
+
+### Cryptography
+- `tweetnacl` ^1.0.3 - Cryptographic operations for authentication
+
+### CLI & UI
+- `commander` ^13.1.0 - CLI argument parsing and commands
+- `chalk` ^5.6.2 - Terminal string styling
+- `qrcode-terminal` ^0.12.0 - QR code display for authentication
+
+### Shared Types
+- `@slopus/happy-wire` ^0.1.0 - Shared wire protocol types (see [happy-wire](/packages/happy-wire))
+
+## Architecture
+
+### Module Structure
+
+```
+src/
+├── index.ts                # CLI entry point and command definitions
+├── api.ts                  # HTTP API client
+├── auth.ts                 # Authentication flow
+├── session.ts              # Session management
+├── encryption.ts           # Encryption utilities
+├── credentials.ts          # Credential storage
+├── config.ts               # Configuration management
+└── output.ts               # Terminal output formatting
+```
+
+### Core Components
+
+#### 1. API Client (`api.ts`)
+- HTTP client for Happy server REST API
+- Token-based authentication
+- Session listing and management
+- Error handling and retries
+
+#### 2. Authentication (`auth.ts`)
+- QR code-based authentication flow
+- Cryptographic key generation
+- Challenge-response signing
+- Token acquisition and storage
+
+#### 3. Session Management (`session.ts`)
+- WebSocket connection to Happy server
+- Real-time session updates
+- Session subscription and control
+- Event handling
+
+#### 4. Encryption (`encryption.ts`)
+- Key pair generation using TweetNaCl
+- Message signing and verification
+- Credential encryption/decryption
+
+#### 5. Credentials (`credentials.ts`)
+- Secure storage of authentication keys
+- File-based persistence
+- Key loading and saving
+
+#### 6. Configuration (`config.ts`)
+- Server URL configuration
+- User preferences
+- Environment variable support
+
+## Build Scripts
+
+### Development
+```bash
+yarn dev                    # Run from source with tsx
+```
+
+### Build & Testing
+```bash
+yarn typecheck              # TypeScript type checking
+yarn build                  # Clean dist/ and build with pkgroll
+yarn test                   # Build and run Vitest tests
+```
+
+### Publishing
+```bash
+yarn prepublishOnly         # Runs build + test before publishing
+yarn release                # Release with release-it
+```
+
+## Usage
+
+### Authentication
+
+```bash
+# Authenticate with Happy server
+happy-agent auth
+
+# Display QR code to scan with mobile app
+# Generates cryptographic key pair
+# Stores credentials locally
+```
+
+### Session Management
+
+```bash
+# List active sessions
+happy-agent list
+
+# Connect to a specific session
+happy-agent connect <session-id>
+
+# Monitor all sessions
+happy-agent monitor
+```
+
+### Configuration
+
+```bash
+# Set custom server URL
+happy-agent config set server-url https://custom-server.com
+
+# Show current configuration
+happy-agent config show
+```
+
+## Authentication Flow
+
+1. **Generate Key Pair**: Create Ed25519 key pair using TweetNaCl
+2. **Request Challenge**: Request authentication challenge from server
+3. **Display QR Code**: Show QR code containing public key and challenge
+4. **Mobile Approval**: User scans QR code with mobile app and approves
+5. **Sign Challenge**: Sign challenge with private key
+6. **Submit Response**: Send signed response to server
+7. **Receive Token**: Server validates signature and issues auth token
+8. **Store Credentials**: Save token and keys locally
+
+## Security Features
+
+### Cryptography
+- Ed25519 public key cryptography via TweetNaCl
+- Challenge-response authentication prevents replay attacks
+- Secure key storage with restricted file permissions
+
+### Token Management
+- Bearer token authentication for API requests
+- Token refresh mechanism
+- Automatic token renewal
+
+### Local Storage
+- Keys stored in `~/.happy-agent/` directory
+- File permissions restricted to user only (0600)
+- Encrypted credential storage
+
+## Comparison with happy-cli
+
+| Feature | happy-cli | happy-agent |
+|---------|-----------|-------------|
+| Run AI agents locally | ✅ | ❌ |
+| Remote control | ✅ | ✅ |
+| Agent integration (Claude, Gemini) | ✅ | ❌ |
+| Daemon mode | ✅ | ❌ |
+| Session monitoring | ✅ | ✅ |
+| QR authentication | ✅ | ✅ |
+| Package size | Large | Minimal |
+| Dependencies | Many | Few |
+
+**Use happy-cli when**:
+- You need to run AI agents locally
+- You want full agent control and configuration
+- You need daemon mode for always-on availability
+
+**Use happy-agent when**:
+- You only need remote monitoring and control
+- You want minimal installation size
+- You're on a resource-constrained system
+- You already have agents running elsewhere
+
+## Directory Structure
+
+The package creates the following directory structure:
+
+```
+~/.happy-agent/
+├── credentials.json        # Encrypted credentials
+├── keys/                   # Cryptographic keys
+│   ├── private.key        # Private key (restricted permissions)
+│   └── public.key         # Public key
+└── config.json            # User configuration
+```
+
+## Environment Variables
+
+- `HAPPY_SERVER_URL` - Custom server URL (default: https://api.cluster-fluster.com)
+- `HAPPY_AGENT_HOME` - Custom home directory for happy-agent data (default: ~/.happy-agent)
+
+## Development Guidelines
+
+### Code Style
+
+- Strict TypeScript with explicit types
+- Functional programming patterns
+- No classes (prefer functions)
+- Comprehensive error handling
+
+### Testing
+
+- Unit tests using Vitest
+- Test files colocated with source (`.test.ts`)
+- Real API integration tests (no mocking)
+- Descriptive test names
+
+### File Naming
+
+- Utility files match function names
+- Test files use `.test.ts` suffix
+- Keep files focused and modular
+
+## Related Packages
+
+- [happy-cli](/packages/happy-cli) - Full-featured CLI with local agent support
+- [happy-app](/packages/happy-app) - Mobile/web application for remote control
+- [happy-server](/packages/happy-server) - Backend server
+- [happy-wire](/packages/happy-wire) - Shared wire protocol types
+
+## Requirements
+
+- Node.js >= 20.0.0
+- Internet connection to Happy server
+- Mobile app for QR code authentication
+
+## Use Cases
+
+### Remote Monitoring
+Monitor agent sessions running on other machines:
+```bash
+happy-agent monitor
+```
+
+### CI/CD Integration
+Integrate agent control into automated workflows:
+```bash
+happy-agent connect $SESSION_ID --command "run tests"
+```
+
+### Multi-Machine Setup
+Control agents running on development servers from your local machine:
+```bash
+happy-agent list --server https://dev-server.company.com
+happy-agent connect session-123
+```
+
+### Lightweight Client
+Deploy on resource-constrained environments:
+```bash
+# Minimal footprint compared to full happy-cli
+npm install -g @slopus/agent
+```

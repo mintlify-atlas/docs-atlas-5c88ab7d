@@ -1,0 +1,506 @@
+---
+title: Daemon Commands
+description: Control and manage the Happy background service
+---
+
+# Daemon Commands
+
+Manage the Happy daemon - a persistent background service that enables remote session spawning from mobile devices and handles auto-updates when the CLI version changes.
+
+## happy daemon
+
+Daemon management commands.
+
+```bash
+happy daemon <subcommand>
+```
+
+**What is the daemon?**
+
+The Happy daemon is a persistent background process that:
+- Enables spawning new sessions remotely from your mobile device
+- Manages and tracks active Happy sessions
+- Auto-restarts when CLI version is upgraded
+- Provides HTTP control interface for CLI commands
+- Maintains WebSocket connection to Happy server for real-time control
+
+**Auto-start behavior:**
+
+The daemon is automatically started when you run `happy`, `happy gemini`, or `happy codex`. You typically don't need to manage it manually.
+
+---
+
+## happy daemon start
+
+Start the daemon in detached mode.
+
+```bash
+happy daemon start
+```
+
+**Behavior:**
+1. Spawns daemon as detached background process
+2. Daemon performs startup checks:
+   - Version check (stops old daemon if version mismatch)
+   - Lock acquisition (prevents multiple daemons)
+   - Authentication check
+   - State persistence (writes PID, port, version to state file)
+   - HTTP server startup (local control interface)
+   - WebSocket connection (to Happy server)
+   - Heartbeat loop (monitors health and version)
+3. Returns when daemon is confirmed running
+
+### Examples
+
+```bash
+# Start daemon
+happy daemon start
+```
+
+**Output:**
+```
+Daemon started successfully
+```
+
+**If already running:**
+```
+Daemon already running
+```
+
+### Version Auto-Update
+
+When you upgrade Happy CLI (`npm upgrade -g happy-coder`):
+
+1. Next `happy daemon start` detects version mismatch
+2. New daemon stops old daemon process
+3. New daemon takes over with updated version
+4. All existing sessions continue running unaffected
+
+<Info>
+  The daemon checks its version every 60 seconds (configurable via `HAPPY_DAEMON_HEARTBEAT_INTERVAL`). When a mismatch is detected, it spawns a new daemon and waits to be killed.
+</Info>
+
+---
+
+## happy daemon stop
+
+Stop the running daemon gracefully.
+
+```bash
+happy daemon stop
+```
+
+**Behavior:**
+1. Reads daemon state file for PID
+2. Attempts graceful HTTP shutdown (`POST /stop`)
+3. Daemon performs cleanup:
+   - Updates server status to "shutting-down"
+   - Closes WebSocket connection
+   - Stops HTTP server
+   - Deletes state file
+   - Releases lock file
+   - Exits process
+4. Falls back to force kill (SIGKILL) if HTTP fails
+
+<Warning>
+  Stopping the daemon does NOT terminate active Happy sessions. Sessions continue running independently. To kill all processes, use `happy doctor clean`.
+</Warning>
+
+### Examples
+
+```bash
+# Stop daemon
+happy daemon stop
+```
+
+---
+
+## happy daemon status
+
+Show detailed daemon status and diagnostics.
+
+```bash
+happy daemon status
+```
+
+**Displays:**
+- Daemon running status
+- Process ID (PID)
+- Start time
+- CLI version daemon was started with
+- HTTP control port
+- Daemon state file contents
+- All Happy CLI processes
+- Recent log file location
+
+### Examples
+
+```bash
+happy daemon status
+```
+
+**Sample output:**
+```
+🤖 Daemon Status
+✓ Daemon is running
+  PID: 12345
+  Started: 3/3/2026, 10:30:15 AM
+  CLI Version: 0.9.0
+  HTTP Port: 50097
+
+📄 Daemon State:
+Location: /Users/john/.happy/daemon.state.json
+{
+  "pid": 12345,
+  "httpPort": 50097,
+  "startTime": "3/3/2026, 10:30:15 AM",
+  "startedWithCliVersion": "0.9.0",
+  "lastHeartbeat": "3/3/2026, 10:31:15 AM"
+}
+
+🔍 All Happy CLI Processes
+
+🤖 Daemon:
+  12345: node /usr/local/lib/node_modules/happy-coder/bin/happy.mjs daemon start-sync
+
+👤 User Sessions:
+  12350: node /usr/local/lib/node_modules/happy-coder/bin/happy.mjs
+```
+
+---
+
+## happy daemon list
+
+List all active sessions tracked by the daemon.
+
+```bash
+happy daemon list
+```
+
+**Displays:**
+- Session IDs
+- Working directories
+- Process IDs
+- Start times
+- Session metadata
+
+### Examples
+
+```bash
+happy daemon list
+```
+
+**Sample output:**
+```
+Active sessions:
+[
+  {
+    "happySessionId": "session-abc-123",
+    "directory": "/Users/john/projects/myapp",
+    "pid": 12350,
+    "startTime": "3/3/2026, 10:32:00 AM",
+    "metadata": {
+      "flavor": "claude",
+      "startedBy": "daemon"
+    }
+  }
+]
+```
+
+**If no sessions:**
+```
+No active sessions this daemon is aware of (they might have been started by a previous version of the daemon)
+```
+
+<Note>
+  Only sessions started after the current daemon launched are tracked. Sessions from previous daemon instances won't appear in the list.
+</Note>
+
+---
+
+## happy daemon stop-session
+
+Stop a specific session by ID.
+
+```bash
+happy daemon stop-session <session-id>
+```
+
+**Behavior:**
+1. Finds session by Happy session ID
+2. Sends SIGTERM to session process
+3. Removes session from tracking
+
+### Arguments
+
+<ParamField path="session-id" type="string" required>
+  The Happy session ID to stop (from `happy daemon list`)
+</ParamField>
+
+### Examples
+
+```bash
+# Stop specific session
+happy daemon stop-session session-abc-123
+```
+
+**Output:**
+```
+Session stopped
+```
+
+**If session not found:**
+```
+Failed to stop session
+```
+
+---
+
+## happy daemon logs
+
+Show path to the latest daemon log file.
+
+```bash
+happy daemon logs
+```
+
+**Output:**
+```
+/Users/john/.happy/logs/2026-03-03-10-30-15-daemon.log
+```
+
+You can then view the log file:
+```bash
+tail -f $(happy daemon logs)
+```
+
+---
+
+## happy daemon install
+
+Install daemon as a system service (macOS LaunchAgent).
+
+```bash
+happy daemon install
+```
+
+<Warning>
+  This command is experimental and platform-specific. Currently only supports macOS.
+</Warning>
+
+**Behavior:**
+- Creates LaunchAgent plist file
+- Configures daemon to start on login
+- Enables automatic restart on crash
+
+---
+
+## happy daemon uninstall
+
+Remove daemon system service installation.
+
+```bash
+happy daemon uninstall
+```
+
+**Behavior:**
+- Stops daemon if running
+- Removes LaunchAgent plist file
+- Disables automatic startup
+
+---
+
+## Daemon Architecture
+
+### State Persistence
+
+**Daemon state file:** `~/.happy/daemon.state.json`
+
+```json
+{
+  "pid": 12345,
+  "httpPort": 50097,
+  "startTime": "3/3/2026, 10:30:15 AM",
+  "startedWithCliVersion": "0.9.0",
+  "lastHeartbeat": "3/3/2026, 10:31:15 AM",
+  "daemonLogPath": "/Users/john/.happy/logs/2026-03-03-10-30-15-daemon.log"
+}
+```
+
+**Lock file:** `~/.happy/daemon.state.json.lock`
+- Prevents multiple daemon instances
+- Created with exclusive flag (O_EXCL) for atomic acquisition
+- Contains PID for debugging
+- Cleaned up on graceful shutdown
+
+### HTTP Control Server
+
+Local-only HTTP server (127.0.0.1) for CLI commands:
+
+**Endpoints:**
+- `POST /session-started` - Sessions report themselves to daemon
+- `POST /list` - Return tracked sessions
+- `POST /stop-session` - Terminate specific session
+- `POST /spawn-session` - Create new session (used by mobile app)
+- `POST /stop` - Graceful daemon shutdown
+
+**Port:** Random available port, saved to state file
+
+**Default timeout:** 10 seconds (configurable via `HAPPY_DAEMON_HTTP_TIMEOUT`)
+
+### WebSocket Connection
+
+Bidirectional real-time communication with Happy server:
+
+**Client to Server:**
+- `machine-alive` - Heartbeat (every 20s)
+- `machine-update-metadata` - Machine info updates
+- `machine-update-state` - Daemon state updates
+
+**Server to Client:**
+- `rpc-request` - Remote procedure calls
+  - `spawn-happy-session` - Create new session from mobile
+  - `stop-session` - Terminate session from mobile
+  - `requestShutdown` - Stop daemon from mobile
+
+**Encryption:** All data encrypted with TweetNaCl using machine's derived key
+
+### Heartbeat Loop
+
+Runs every 60 seconds (configurable via `HAPPY_DAEMON_HEARTBEAT_INTERVAL`):
+
+1. **Version Check**: Reads `package.json` from disk, compares with compiled version
+2. **Auto-Update**: If mismatch detected, spawns new daemon and waits for termination
+3. **Health Check**: Removes dead session processes from tracking
+
+---
+
+## Environment Variables
+
+<ParamField path="HAPPY_DAEMON_HEARTBEAT_INTERVAL" type="number">
+  Heartbeat interval in milliseconds
+  
+  Default: `60000` (60 seconds)
+  
+  Example:
+  ```bash
+  HAPPY_DAEMON_HEARTBEAT_INTERVAL=30000 happy daemon start
+  ```
+</ParamField>
+
+<ParamField path="HAPPY_DAEMON_HTTP_TIMEOUT" type="number">
+  HTTP request timeout in milliseconds for daemon control client
+  
+  Default: `10000` (10 seconds)
+  
+  Example:
+  ```bash
+  HAPPY_DAEMON_HTTP_TIMEOUT=20000 happy daemon stop
+  ```
+</ParamField>
+
+---
+
+## Session Management
+
+### Daemon-Spawned Sessions
+
+Initiated by mobile app via backend RPC:
+
+1. Mobile app sends "spawn session" request to Happy server
+2. Server forwards RPC to daemon via WebSocket
+3. Daemon spawns detached Happy process with `--happy-starting-mode remote --started-by daemon`
+4. New process creates session, receives `happySessionId`
+5. Process notifies daemon via HTTP `POST /session-started`
+6. Daemon updates tracking, session appears in `happy daemon list`
+
+### Terminal-Spawned Sessions
+
+User runs `happy` directly:
+
+1. CLI auto-starts daemon if not running
+2. Happy process calls `notifyDaemonSessionStarted()` via HTTP
+3. Daemon creates tracked session record
+4. Session tracked for health monitoring
+
+### Session Lifecycle
+
+**Process Exit:**
+- Session process exits (naturally or killed)
+- `on('exit')` handler removes from tracking
+- Session disappears from `happy daemon list`
+
+**Daemon Restart:**
+- Old daemon stops
+- New daemon starts fresh
+- Previous session tracking is lost
+- Sessions continue running independently
+
+<Info>
+  **Important:** Stopping the daemon does NOT stop active sessions. Sessions are independent processes that continue running even when the daemon is stopped.
+</Info>
+
+---
+
+## Troubleshooting
+
+### Daemon Won't Start
+
+**Check if already running:**
+```bash
+happy daemon status
+```
+
+**Check logs:**
+```bash
+cat $(happy daemon logs)
+```
+
+**Force restart:**
+```bash
+happy daemon stop
+happy daemon start
+```
+
+### Version Mismatch After Upgrade
+
+After upgrading Happy CLI, daemon should auto-update:
+
+```bash
+# Check status
+happy daemon status
+
+# Force restart if needed
+happy daemon stop
+happy daemon start
+```
+
+### Stale State File
+
+If daemon state exists but process is dead:
+
+```bash
+# Status command auto-cleans stale state
+happy daemon status
+
+# Or manually restart
+happy daemon stop
+happy daemon start
+```
+
+### Clean All Processes
+
+To kill all Happy-related processes:
+
+```bash
+happy doctor clean
+```
+
+See [Utility Commands - Doctor](/cli/utility-commands#happy-doctor-clean) for details.
+
+---
+
+## Related Commands
+
+- [Utility Commands - Doctor](/cli/utility-commands#happy-doctor) - Comprehensive diagnostics including daemon status
+- [Main Commands](/cli/main-commands) - Running sessions that daemon manages

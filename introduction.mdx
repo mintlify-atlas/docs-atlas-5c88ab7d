@@ -1,0 +1,121 @@
+---
+title: "Introduction to Happy Coder"
+description: "Control Claude Code, Codex, and Gemini from anywhere with end-to-end encryption"
+---
+
+<img
+  src="/images/header.png"
+  alt="Happy Coder"
+/>
+
+## What is Happy Coder?
+
+Happy Coder lets you control AI coding agents like Claude Code, Codex, and Gemini from your phone, tablet, or web browser. Check on your coding sessions while away from your desk, receive push notifications when your AI needs input, and seamlessly switch between devices.
+
+Built by engineers for engineers, Happy Coder was born from the frustration of not being able to check on AI coding progress during lunch breaks. Now you can monitor and control your AI coding agents from anywhere.
+
+<CardGroup cols={2}>
+  <Card title="Mobile Access" icon="mobile">
+    Control Claude Code and Codex from iOS, Android, or web while away from your computer
+  </Card>
+  <Card title="Push Notifications" icon="bell">
+    Get alerted when your AI needs permission or encounters errors
+  </Card>
+  <Card title="Instant Device Switching" icon="arrows-turn-to-dots">
+    Take control from phone or desktop with one keypress
+  </Card>
+  <Card title="End-to-End Encrypted" icon="shield-halved">
+    Your code never leaves your devices unencrypted
+  </Card>
+</CardGroup>
+
+## How It Works
+
+On your computer, run `happy` instead of `claude` or `happy codex` instead of `codex` to start your AI through the Happy Coder wrapper. When you want to control your coding agent from your phone, it restarts the session in remote mode. To switch back to your computer, just press any key on your keyboard.
+
+<Steps>
+  <Step title="Download the Mobile App">
+    Get the Happy Coder app from the [iOS App Store](https://apps.apple.com/us/app/happy-claude-code-client/id6748571505) or [Google Play](https://play.google.com/store/apps/details?id=com.ex3ndr.happy), or use the [web app](https://app.happy.engineering).
+  </Step>
+  <Step title="Install the CLI">
+    Install the `happy-coder` npm package globally on your development machine:
+    ```bash
+    npm install -g happy-coder
+    ```
+  </Step>
+  <Step title="Start Coding">
+    Use `happy` instead of your usual AI coding command:
+    ```bash
+    # Instead of: claude
+    happy
+
+    # Instead of: codex
+    happy codex
+
+    # Or use Gemini
+    happy gemini
+    ```
+  </Step>
+</Steps>
+
+## Why Happy Coder?
+
+<AccordionGroup>
+  <Accordion title="Free and Open Source" icon="code-branch">
+    Happy Coder is MIT licensed and fully open source. Audit the code yourself on [GitHub](https://github.com/slopus/happy). No telemetry, no tracking.
+  </Accordion>
+  <Accordion title="Privacy First" icon="lock">
+    All communications use end-to-end encryption with TweetNaCl. Your code is encrypted on your device before transmission and never stored unencrypted on our servers.
+  </Accordion>
+  <Accordion title="Developer Experience" icon="code">
+    Built by developers who use AI coding tools daily. Simple CLI wrapper that doesn't change your workflow—just replace `claude` with `happy`.
+  </Accordion>
+  <Accordion title="Multi-Agent Support" icon="robot">
+    Works with Claude Code, Codex, Gemini, and any ACP-compatible agent. Switch between different AI models as needed.
+  </Accordion>
+</AccordionGroup>
+
+## Supported AI Agents
+
+Happy Coder currently supports:
+
+- **Claude Code** (Anthropic) - Default mode, uses Claude Sonnet or other Claude models
+- **Codex** (OpenAI) - Run with `happy codex`
+- **Gemini** (Google) - Run with `happy gemini` after authentication
+- **Generic ACP** - Any Agent Client Protocol-compatible agent via `happy acp`
+
+## Project Components
+
+Happy Coder is built as a monorepo with several packages:
+
+<CardGroup cols={2}>
+  <Card title="Happy CLI" icon="terminal" href="/packages/happy-cli">
+    Command-line interface that wraps AI coding agents
+  </Card>
+  <Card title="Happy App" icon="mobile-screen" href="/packages/happy-app">
+    Web and mobile client built with Expo
+  </Card>
+  <Card title="Happy Server" icon="server" href="/packages/happy-server">
+    Backend server for encrypted session synchronization
+  </Card>
+  <Card title="Happy Agent" icon="robot" href="/packages/happy-agent">
+    Remote agent control CLI for creating and monitoring sessions
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart Guide" icon="rocket" href="/quickstart">
+    Get from zero to your first remote AI coding session in 5 minutes
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Detailed installation instructions for all platforms
+  </Card>
+  <Card title="CLI Usage" icon="terminal" href="/guides/cli-usage">
+    Learn all CLI commands and options
+  </Card>
+  <Card title="Watch Demo" icon="play" href="https://youtu.be/GCS0OG9QMSE">
+    See Happy Coder in action
+  </Card>
+</CardGroup>

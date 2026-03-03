@@ -1,0 +1,770 @@
+---
+title: Communication Protocol
+description: WebSocket protocol, HTTP endpoints, and message formats
+---
+
+The Happy protocol is intentionally minimal: JSON over HTTP for reads/actions and Socket.IO for real-time sync. Most payloads are end-to-end encrypted client-side.
+
+## Transport and Versioning
+
+- **HTTP API**: JSON requests/responses on `/v1` and `/v2` routes
+- **WebSocket**: Socket.IO server at path `/v1/updates`
+- **Transports**: WebSocket, polling
+- **CORS**: `*` (server-side)
+
+## Protocol Design Principles
+
+The protocol stays minimal, explicit, and resilient under intermittent connectivity:
+
+<AccordionGroup>
+  <Accordion title="Small surface area over completeness">
+    Routes and events exist only when they provide clear sync primitive (sessions, artifacts, KV). If capability can be expressed as data within existing primitive, it should be.
+  </Accordion>
+  
+  <Accordion title="Explicit event types and short keys">
+    Update payloads use `t` for event type and concise field names (`sid`, `id`, `seq`) to keep message size down without hiding meaning. These names are stable across clients.
+  </Accordion>
+  
+  <Accordion title="Separation of persistent vs. ephemeral">
+    Anything recoverable after reconnect is an `update` event with sequence number. Presence and usage are `ephemeral` to avoid state confusion and minimize storage.
+  </Accordion>
+  
+  <Accordion title="Monotonic ordering at user level">
+    `UpdatePayload.seq` is single per-user counter. This makes client reconciliation simple: apply updates in order and you're consistent for that user.
+  </Accordion>
+  
+  <Accordion title="Optimistic concurrency by default">
+    Versioned fields (metadata, agent state, artifact parts, access keys, KV) require `expectedVersion`. This prevents silent overwrites and keeps conflict resolution client-driven.
+  </Accordion>
+  
+  <Accordion title="Client-side encryption boundaries">
+    Server never needs to understand plaintext. Protocol treats most payloads as opaque strings or base64 blobs, keeping server logic simple and privacy guarantees strong.
+  </Accordion>
+  
+  <Accordion title="Backward compatibility over breaking changes">
+    New routes/events added rather than mutating existing shapes incompatibly. When dual behavior needed, server emits both old and new updates.
+  </Accordion>
+</AccordionGroup>
+
+<Note>
+If new protocol field or event is proposed, it should answer: does this create durable sync primitive, or can it be encoded inside existing encrypted payloads without expanding API surface?
+</Note>
+
+## Authentication
+
+Most endpoints require `Authorization: Bearer <token>`. Same token used in Socket.IO handshake.
+
+**Auth flow**:
+1. Client hits `/v1/auth/request` to create auth request
+2. Server issues random challenge
+3. Client signs challenge with Ed25519 private key
+4. Client posts to `/v1/auth` with signature + public key
+5. Server verifies signature, upserts account, returns Bearer token
+
+## WebSocket Connection
+
+### Handshake
+
+Connect with Socket.IO using:
+
+```javascript
+path: "/v1/updates"
+auth: {
+  token: "<bearer token>",
+  clientType: "user-scoped" | "session-scoped" | "machine-scoped",
+  sessionId?: "<session id>",
+  machineId?: "<machine id>"
+}
+```
+
+**Rules enforced server-side**:
+- `token` required
+- `session-scoped` requires `sessionId`
+- `machine-scoped` requires `machineId`
+
+### Connection Types
+
+```mermaid
+graph LR
+    subgraph "Connection Scopes"
+        US[user-scoped<br/>All user updates]
+        SS[session-scoped<br/>One session only]
+        MS[machine-scoped<br/>Machine state]
+    end
+
+    subgraph "Recipients"
+        US --> All[All account data]
+        SS --> Single[Single session data]
+        MS --> Machine[Machine + heartbeats]
+    end
+```
+
+- **`user-scoped`**: Receives account-wide updates
+- **`session-scoped`**: Receives updates for specific session only
+- **`machine-scoped`**: Used by daemons; receives machine updates, emits machine state
+
+### Server → Client Events
+
+Server emits two event types:
+
+#### `update` (Persistent)
+
+Persistent sync events with sequence numbers.
+
+```typescript
+{
+  id: string,
+  seq: number,
+  body: { t: string, ... },
+  createdAt: number
+}
+```
+
+#### `ephemeral` (Transient)
+
+Transient presence/usage events, not persisted.
+
+```typescript
+{
+  type: string,
+  ...
+}
+```
+
+## Update Event Types
+
+### Session Events
+
+<Tabs>
+  <Tab title="new-session">
+    ```typescript
+    {
+      t: "new-session",
+      id: string,
+      seq: number,
+      metadata: string,              // base64 encrypted
+      metadataVersion: number,
+      agentState: string | null,     // base64 encrypted
+      agentStateVersion: number,
+      dataEncryptionKey: string | null,
+      active: boolean,
+      activeAt: number,
+      createdAt: number,
+      updatedAt: number
+    }
+    ```
+    
+    Emitted when session created. Sent to all user connections.
+  </Tab>
+  
+  <Tab title="update-session">
+    ```typescript
+    {
+      t: "update-session",
+      id: string,
+      metadata?: {
+        value: string | null,        // base64 encrypted
+        version: number
+      },
+      agentState?: {
+        value: string | null,        // base64 encrypted
+        version: number
+      }
+    }
+    ```
+    
+    Emitted when session metadata or agent state updated.
+  </Tab>
+  
+  <Tab title="delete-session">
+    ```typescript
+    {
+      t: "delete-session",
+      sid: string
+    }
+    ```
+    
+    Emitted when session deleted.
+  </Tab>
+  
+  <Tab title="new-message">
+    ```typescript
+    {
+      t: "new-message",
+      sid: string,
+      message: {
+        id: string,
+        seq: number,
+        content: {
+          t: "encrypted",
+          c: string                  // base64 encrypted
+        },
+        localId: string | null,
+        createdAt: number,
+        updatedAt: number
+      }
+    }
+    ```
+    
+    Emitted when message added to session.
+  </Tab>
+</Tabs>
+
+### Machine Events
+
+<Tabs>
+  <Tab title="new-machine">
+    ```typescript
+    {
+      t: "new-machine",
+      machineId: string,
+      seq: number,
+      metadata: string,              // base64 encrypted
+      metadataVersion: number,
+      daemonState: string | null,    // base64 encrypted
+      daemonStateVersion: number,
+      dataEncryptionKey: string | null,
+      active: boolean,
+      activeAt: number,
+      createdAt: number,
+      updatedAt: number
+    }
+    ```
+    
+    Emitted when machine registered.
+  </Tab>
+  
+  <Tab title="update-machine">
+    ```typescript
+    {
+      t: "update-machine",
+      machineId: string,
+      metadata?: {
+        value: string,               // base64 encrypted
+        version: number
+      },
+      daemonState?: {
+        value: string,               // base64 encrypted
+        version: number
+      },
+      activeAt?: number
+    }
+    ```
+    
+    Emitted when machine metadata or daemon state updated.
+  </Tab>
+</Tabs>
+
+### Artifact Events
+
+<Tabs>
+  <Tab title="new-artifact">
+    ```typescript
+    {
+      t: "new-artifact",
+      artifactId: string,
+      seq: number,
+      header: string,                // base64 encrypted
+      headerVersion: number,
+      body: string,                  // base64 encrypted
+      bodyVersion: number,
+      dataEncryptionKey: string | null,
+      createdAt: number,
+      updatedAt: number
+    }
+    ```
+  </Tab>
+  
+  <Tab title="update-artifact">
+    ```typescript
+    {
+      t: "update-artifact",
+      artifactId: string,
+      header?: {
+        value: string,               // base64 encrypted
+        version: number
+      },
+      body?: {
+        value: string,               // base64 encrypted
+        version: number
+      }
+    }
+    ```
+  </Tab>
+  
+  <Tab title="delete-artifact">
+    ```typescript
+    {
+      t: "delete-artifact",
+      artifactId: string
+    }
+    ```
+  </Tab>
+</Tabs>
+
+### Other Events
+
+<Tabs>
+  <Tab title="update-account">
+    ```typescript
+    {
+      t: "update-account",
+      id: string,
+      settings?: {
+        value: string | null,
+        version: number
+      },
+      github?: GitHubProfile | null
+    }
+    ```
+  </Tab>
+  
+  <Tab title="kv-batch-update">
+    ```typescript
+    {
+      t: "kv-batch-update",
+      changes: Array<{
+        key: string,
+        value: string,               // base64 encrypted
+        version: number
+      }>
+    }
+    ```
+  </Tab>
+  
+  <Tab title="relationship-updated">
+    ```typescript
+    {
+      t: "relationship-updated",
+      uid: string,
+      status: "none" | "requested" | "pending" | "friend" | "rejected",
+      timestamp: number
+    }
+    ```
+  </Tab>
+  
+  <Tab title="new-feed-post">
+    ```typescript
+    {
+      t: "new-feed-post",
+      id: string,
+      body: any,
+      cursor: string,
+      createdAt: number
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Ephemeral Event Types
+
+Transient events not persisted, used for presence and usage:
+
+<Tabs>
+  <Tab title="activity">
+    ```typescript
+    {
+      type: "activity",
+      id: string,                    // sessionId
+      active: boolean,
+      activeAt: number,
+      thinking?: boolean
+    }
+    ```
+    
+    Session active/inactive/thinking status.
+  </Tab>
+  
+  <Tab title="machine-activity">
+    ```typescript
+    {
+      type: "machine-activity",
+      id: string,                    // machineId
+      active: boolean,
+      activeAt: number
+    }
+    ```
+    
+    Machine daemon online/offline status.
+  </Tab>
+  
+  <Tab title="usage">
+    ```typescript
+    {
+      type: "usage",
+      id: string,                    // sessionId
+      key: string,
+      tokens: object,
+      cost: object,
+      timestamp: number
+    }
+    ```
+    
+    Token usage report for session.
+  </Tab>
+</Tabs>
+
+## Client → Server WebSocket Events
+
+### Session Operations
+
+<Tabs>
+  <Tab title="message">
+    ```typescript
+    emit("message", {
+      sid: string,
+      message: string,               // base64 encrypted
+      localId?: string
+    })
+    ```
+    
+    Creates new session message. Server emits `new-message` update.
+  </Tab>
+  
+  <Tab title="update-metadata">
+    ```typescript
+    emit("update-metadata", {
+      sid: string,
+      metadata: string,              // base64 encrypted
+      expectedVersion: number
+    }, (response) => {
+      // response: { result: "success", version, metadata }
+      //        or { result: "version-mismatch", version, metadata }
+    })
+    ```
+    
+    Updates session metadata with optimistic concurrency.
+  </Tab>
+  
+  <Tab title="update-state">
+    ```typescript
+    emit("update-state", {
+      sid: string,
+      agentState: string | null,     // base64 encrypted
+      expectedVersion: number
+    }, (response) => {
+      // response: { result: "success", version, agentState }
+      //        or { result: "version-mismatch", version, agentState }
+    })
+    ```
+    
+    Updates agent state with optimistic concurrency.
+  </Tab>
+  
+  <Tab title="session-alive">
+    ```typescript
+    emit("session-alive", {
+      sid: string,
+      time: number,
+      thinking?: boolean
+    })
+    ```
+    
+    Heartbeat indicating session active. Emits `ephemeral` activity.
+  </Tab>
+  
+  <Tab title="session-end">
+    ```typescript
+    emit("session-end", {
+      sid: string,
+      time: number
+    })
+    ```
+    
+    Marks session inactive. Emits `ephemeral` activity.
+  </Tab>
+</Tabs>
+
+### Machine Operations
+
+<Tabs>
+  <Tab title="machine-alive">
+    ```typescript
+    emit("machine-alive", {
+      machineId: string,
+      time: number
+    })
+    ```
+    
+    Daemon heartbeat. Emits `ephemeral` machine-activity.
+  </Tab>
+  
+  <Tab title="machine-update-metadata">
+    ```typescript
+    emit("machine-update-metadata", {
+      machineId: string,
+      metadata: string,              // base64 encrypted
+      expectedVersion: number
+    }, (response) => {
+      // response: { result: "success", version, metadata }
+      //        or { result: "version-mismatch", version, metadata }
+    })
+    ```
+  </Tab>
+  
+  <Tab title="machine-update-state">
+    ```typescript
+    emit("machine-update-state", {
+      machineId: string,
+      daemonState: string,           // base64 encrypted
+      expectedVersion: number
+    }, (response) => {
+      // response: { result: "success", version, daemonState }
+      //        or { result: "version-mismatch", version, daemonState }
+    })
+    ```
+  </Tab>
+</Tabs>
+
+### Artifact Operations
+
+<Tabs>
+  <Tab title="artifact-read">
+    ```typescript
+    emit("artifact-read", {
+      artifactId: string
+    }, (response) => {
+      // response: { result: "success", artifact }
+      //        or { result: "error", message }
+    })
+    ```
+  </Tab>
+  
+  <Tab title="artifact-create">
+    ```typescript
+    emit("artifact-create", {
+      id: string,
+      header: string,                // base64 encrypted
+      body: string,                  // base64 encrypted
+      dataEncryptionKey: string
+    }, (response) => {
+      // response: { result: "success", artifact }
+      //        or { result: "error", message }
+    })
+    ```
+  </Tab>
+  
+  <Tab title="artifact-update">
+    ```typescript
+    emit("artifact-update", {
+      artifactId: string,
+      header?: {
+        data: string,                // base64 encrypted
+        expectedVersion: number
+      },
+      body?: {
+        data: string,                // base64 encrypted
+        expectedVersion: number
+      }
+    }, (response) => {
+      // response: { result: "success", header?, body? }
+      //        or { result: "version-mismatch", header?, body? }
+    })
+    ```
+  </Tab>
+  
+  <Tab title="artifact-delete">
+    ```typescript
+    emit("artifact-delete", {
+      artifactId: string
+    }, (response) => {
+      // response: { result: "success" }
+      //        or { result: "error", message }
+    })
+    ```
+  </Tab>
+</Tabs>
+
+### RPC Operations
+
+<Tabs>
+  <Tab title="rpc-register">
+    ```typescript
+    emit("rpc-register", {
+      method: string
+    })
+    // Server responds with "rpc-registered" event
+    ```
+    
+    Register handler for RPC method.
+  </Tab>
+  
+  <Tab title="rpc-unregister">
+    ```typescript
+    emit("rpc-unregister", {
+      method: string
+    })
+    // Server responds with "rpc-unregistered" event
+    ```
+    
+    Unregister RPC handler.
+  </Tab>
+  
+  <Tab title="rpc-call">
+    ```typescript
+    emit("rpc-call", {
+      method: string,
+      params: string                 // JSON string
+    }, (response) => {
+      // response: { ok: true, result?: string }
+      //        or { ok: false, error?: string }
+    })
+    ```
+    
+    Call registered RPC method on connected client.
+  </Tab>
+</Tabs>
+
+### Other Operations
+
+<Tabs>
+  <Tab title="ping">
+    ```typescript
+    emit("ping", (response) => {})
+    ```
+    
+    Connectivity check.
+  </Tab>
+  
+  <Tab title="usage-report">
+    ```typescript
+    emit("usage-report", {
+      key: string,
+      sessionId?: string,
+      tokens: {
+        total: number,
+        [key: string]: number
+      },
+      cost: {
+        total: number,
+        [key: string]: number
+      }
+    })
+    ```
+    
+    Reports usage statistics. Optionally emits `ephemeral` usage.
+  </Tab>
+  
+  <Tab title="access-key-get">
+    ```typescript
+    emit("access-key-get", {
+      sessionId: string,
+      machineId: string
+    }, (response) => {
+      // response: { ok: true, accessKey? }
+      //        or { ok: false, error }
+    })
+    ```
+    
+    Retrieves access key for session-machine pair.
+  </Tab>
+</Tabs>
+
+## Sequencing and Concurrency
+
+### Update Sequencing
+
+```mermaid
+sequenceDiagram
+    participant C1 as Client 1
+    participant Server
+    participant C2 as Client 2
+
+    Note over Server: Account.seq = 100
+
+    C1->>Server: Create session
+    Server->>Server: seq = 101
+    Server->>C1: update { seq: 101, body: new-session }
+    Server->>C2: update { seq: 101, body: new-session }
+
+    C2->>Server: Send message
+    Server->>Server: seq = 102
+    Server->>C1: update { seq: 102, body: new-message }
+    Server->>C2: update { seq: 102, body: new-message }
+```
+
+- `UpdatePayload.seq` is per-user update sequence (monotonic)
+- Sessions, machines, artifacts have own `seq` for per-object ordering
+- Clients sync by requesting updates with `seq > lastKnownSeq`
+
+### Optimistic Concurrency
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Server
+    participant DB
+
+    Client->>Server: update-metadata<br/>{expectedVersion: 3}
+    Server->>DB: Check current version
+    
+    alt Version matches
+        DB->>Server: version = 3
+        Server->>DB: Update to version 4
+        Server-->>Client: {result: "success", version: 4}
+    else Version mismatch
+        DB->>Server: version = 5
+        Server-->>Client: {result: "version-mismatch",<br/>version: 5, metadata: current}
+    end
+```
+
+Versioned fields use `expectedVersion` parameter:
+- Session metadata/agentState
+- Machine metadata/daemonState
+- Artifact header/body
+- Access keys
+- KV store values
+
+Server returns `version-mismatch` with current version/data for client conflict resolution.
+
+## HTTP Endpoints
+
+<Note>
+For complete HTTP API reference including auth flows, see server API documentation.
+</Note>
+
+**Primary HTTP routes**:
+- `POST /v1/auth` - Authentication
+- `POST /v1/sessions` - Create/load session
+- `POST /v1/machines` - Register machine
+- `POST /v1/artifacts` - Create artifact
+- `GET /v1/artifacts/:id` - Read artifact
+- `POST /v1/kv` - KV store mutation
+- `GET /v1/kv/:key` - Read KV value
+- `GET /v1/account` - Get account info
+- `/health` - Health check
+- `/metrics` - Prometheus metrics
+
+## Implementation References
+
+<CodeGroup>
+```typescript packages/happy-server/sources/app/api/routes
+// HTTP route definitions
+```
+
+```typescript packages/happy-server/sources/app/api/socket
+// Socket.IO event handlers
+```
+
+```typescript packages/happy-server/sources/app/events/eventRouter.ts
+// Event routing and filtering
+```
+
+```typescript packages/happy-cli/src/api/types.ts
+// TypeScript interfaces for protocol
+```
+</CodeGroup>
+
+## Related Documentation
+
+<CardGroup cols={2}>
+  <Card title="Encryption" icon="lock" href="/architecture/encryption">
+    End-to-end encryption and data encoding
+  </Card>
+  <Card title="CLI Architecture" icon="terminal" href="/architecture/cli">
+    Client-side WebSocket implementation
+  </Card>
+  <Card title="Backend Architecture" icon="server" href="/architecture/backend">
+    Server-side event routing
+  </Card>
+</CardGroup>

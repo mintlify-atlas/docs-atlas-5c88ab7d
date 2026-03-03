@@ -1,0 +1,412 @@
+---
+title: "Installation"
+description: "Detailed installation instructions for Happy Coder on all platforms"
+---
+
+## System Requirements
+
+Before installing Happy Coder, ensure your system meets these requirements:
+
+<CardGroup cols={2}>
+  <Card title="Node.js" icon="node-js">
+    **Version 20.0.0 or higher** required
+  </Card>
+  <Card title="AI CLI Tools" icon="terminal">
+    Install the CLI for your preferred AI agent (Claude, Gemini, etc.)
+  </Card>
+</CardGroup>
+
+### Operating System Support
+
+Happy Coder works on:
+- **macOS** (10.15 or later)
+- **Linux** (Ubuntu 20.04+, Debian 10+, and other modern distributions)
+- **Windows** (via WSL2 recommended)
+
+## Installing Happy CLI
+
+### Using npm (Recommended)
+
+Install Happy Coder globally using npm:
+
+```bash
+npm install -g happy-coder
+```
+
+Verify the installation:
+
+```bash
+happy --version
+# Expected output: 0.14.0 or higher
+```
+
+### Using yarn
+
+If you prefer yarn:
+
+```bash
+yarn global add happy-coder
+```
+
+### Using pnpm
+
+For pnpm users:
+
+```bash
+pnpm add -g happy-coder
+```
+
+### Running from Source
+
+For development or contributing, you can run Happy Coder directly from the source repository:
+
+```bash
+# Clone the repository
+git clone https://github.com/slopus/happy.git
+cd happy
+
+# Install dependencies
+yarn install
+
+# Run from repository root
+yarn cli --help
+yarn cli          # Start Claude Code session
+yarn cli codex    # Start Codex session
+```
+
+## Installing AI Agent Dependencies
+
+Happy Coder wraps existing AI coding tools. Install the ones you plan to use:
+
+### Claude Code
+
+Claude Code is the default agent for Happy Coder.
+
+<Steps>
+  <Step title="Install Claude CLI">
+    ```bash
+    npm install -g @anthropic-ai/claude-code
+    ```
+  </Step>
+  <Step title="Authenticate">
+    ```bash
+    claude auth login
+    ```
+    Follow the prompts to sign in with your Anthropic account.
+  </Step>
+  <Step title="Verify Installation">
+    ```bash
+    claude --version
+    ```
+  </Step>
+</Steps>
+
+### Gemini CLI
+
+For Google's Gemini agent:
+
+<Steps>
+  <Step title="Install Gemini CLI">
+    ```bash
+    npm install -g @google/gemini-cli
+    ```
+  </Step>
+  <Step title="Authenticate with Happy Coder">
+    ```bash
+    happy connect gemini
+    ```
+    This will open a browser window for Google authentication.
+  </Step>
+  <Step title="Set Model (Optional)">
+    ```bash
+    happy gemini model set gemini-2.5-pro
+    ```
+    Available models: `gemini-2.5-pro`, `gemini-2.5-flash`, `gemini-2.5-flash-lite`
+  </Step>
+</Steps>
+
+<Warning>
+  **Google Workspace Users**: If you're using a Google Workspace account, you must configure a Google Cloud Project ID. See the [Gemini Setup Guide](/guides/gemini-setup#google-workspace-account) for instructions.
+</Warning>
+
+### OpenAI Codex
+
+For OpenAI Codex support:
+
+```bash
+# Authenticate with OpenAI through Happy Coder
+happy connect codex
+```
+
+## Installing Mobile Apps
+
+To control your coding sessions remotely, install the Happy Coder mobile or web app:
+
+<Tabs>
+  <Tab title="iOS">
+    <Card title="Download from App Store" icon="apple" href="https://apps.apple.com/us/app/happy-claude-code-client/id6748571505">
+      Available for iPhone and iPad running iOS 15.0 or later
+    </Card>
+  </Tab>
+  <Tab title="Android">
+    <Card title="Download from Google Play" icon="android" href="https://play.google.com/store/apps/details?id=com.ex3ndr.happy">
+      Available for Android 8.0 (API level 26) or higher
+    </Card>
+  </Tab>
+  <Tab title="Web">
+    <Card title="Open Web App" icon="globe" href="https://app.happy.engineering">
+      Works in any modern browser—no installation needed
+    </Card>
+  </Tab>
+</Tabs>
+
+## Post-Installation Setup
+
+### Authentication
+
+The first time you run Happy Coder, it generates authentication keys:
+
+```bash
+happy
+```
+
+This creates `~/.happy/access.key` containing your private key. Keep this file secure.
+
+<Note>
+  Your private key never leaves your device. It's used to encrypt all communications end-to-end.
+</Note>
+
+### Connecting Mobile Device
+
+When you start a Happy Coder session, a QR code appears in your terminal:
+
+<Steps>
+  <Step title="Start a Session">
+    ```bash
+    happy
+    ```
+  </Step>
+  <Step title="Scan QR Code">
+    Open the Happy Coder app on your mobile device and scan the displayed QR code.
+  </Step>
+  <Step title="Approve Connection">
+    Your mobile app will request permission to connect. Approve it to establish the secure connection.
+  </Step>
+</Steps>
+
+### Verify Installation
+
+Run the diagnostic tool to verify everything is set up correctly:
+
+```bash
+happy doctor
+```
+
+This checks:
+- Node.js version compatibility
+- Happy Coder installation
+- AI agent CLI availability
+- Network connectivity to Happy Coder servers
+- Authentication status
+
+## Configuration Options
+
+### Environment Variables
+
+Customize Happy Coder behavior with environment variables:
+
+```bash
+# Custom server URL (for self-hosting)
+export HAPPY_SERVER_URL="https://api.cluster-fluster.com"
+
+# Custom web app URL
+export HAPPY_WEBAPP_URL="https://app.happy.engineering"
+
+# Custom data directory
+export HAPPY_HOME_DIR="~/.happy"
+
+# Disable macOS sleep prevention
+export HAPPY_DISABLE_CAFFEINATE=true
+
+# Enable experimental features
+export HAPPY_EXPERIMENTAL=true
+```
+
+### Gemini Configuration
+
+For Gemini users:
+
+```bash
+# Override default Gemini model
+export GEMINI_MODEL="gemini-2.5-flash"
+
+# Set Google Cloud Project ID (Workspace accounts)
+export GOOGLE_CLOUD_PROJECT="your-project-id"
+```
+
+## Platform-Specific Notes
+
+### macOS
+
+On macOS, Happy Coder automatically prevents your Mac from sleeping during active sessions using the `caffeinate` command. To disable this:
+
+```bash
+export HAPPY_DISABLE_CAFFEINATE=true
+```
+
+### Linux
+
+On Linux, ensure you have the required system dependencies:
+
+```bash
+# Ubuntu/Debian
+sudo apt-get update
+sudo apt-get install -y build-essential python3
+
+# Fedora/RHEL
+sudo dnf install -y gcc-c++ make python3
+```
+
+### Windows (WSL2)
+
+Happy Coder works best on Windows via WSL2:
+
+<Steps>
+  <Step title="Install WSL2">
+    Follow the [official WSL2 installation guide](https://docs.microsoft.com/en-us/windows/wsl/install)
+  </Step>
+  <Step title="Install Node.js in WSL">
+    ```bash
+    curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+    sudo apt-get install -y nodejs
+    ```
+  </Step>
+  <Step title="Install Happy Coder">
+    ```bash
+    npm install -g happy-coder
+    ```
+  </Step>
+</Steps>
+
+## Updating Happy Coder
+
+To update to the latest version:
+
+<CodeGroup>
+
+```bash npm
+npm update -g happy-coder
+```
+
+```bash yarn
+yarn global upgrade happy-coder
+```
+
+```bash pnpm
+pnpm update -g happy-coder
+```
+
+</CodeGroup>
+
+Check your current version:
+
+```bash
+happy --version
+```
+
+## Uninstalling
+
+To remove Happy Coder from your system:
+
+<CodeGroup>
+
+```bash npm
+npm uninstall -g happy-coder
+```
+
+```bash yarn
+yarn global remove happy-coder
+```
+
+```bash pnpm
+pnpm remove -g happy-coder
+```
+
+</CodeGroup>
+
+To also remove your authentication data and configuration:
+
+```bash
+rm -rf ~/.happy
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Command not found: happy" icon="terminal">
+    The `happy` command isn't in your PATH. Try:
+    
+    ```bash
+    # Add npm global bin to PATH
+    export PATH="$PATH:$(npm config get prefix)/bin"
+    
+    # Add to your shell profile to persist
+    echo 'export PATH="$PATH:$(npm config get prefix)/bin"' >> ~/.bashrc
+    # or ~/.zshrc for zsh users
+    ```
+  </Accordion>
+  
+  <Accordion title="Permission denied errors" icon="lock">
+    On Linux/macOS, you may need to fix npm permissions:
+    
+    ```bash
+    # Create a directory for global packages
+    mkdir ~/.npm-global
+    npm config set prefix '~/.npm-global'
+    
+    # Add to PATH
+    export PATH=~/.npm-global/bin:$PATH
+    echo 'export PATH=~/.npm-global/bin:$PATH' >> ~/.bashrc
+    ```
+  </Accordion>
+  
+  <Accordion title="Node.js version too old" icon="node-js">
+    Happy Coder requires Node.js 20+. Install the latest version:
+    
+    ```bash
+    # Using nvm (recommended)
+    nvm install 20
+    nvm use 20
+    
+    # Or download from https://nodejs.org
+    ```
+  </Accordion>
+  
+  <Accordion title="Installation hangs or fails" icon="exclamation-triangle">
+    Try clearing npm cache and reinstalling:
+    
+    ```bash
+    npm cache clean --force
+    npm install -g happy-coder
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart Guide" icon="rocket" href="/quickstart">
+    Start your first remote coding session
+  </Card>
+  <Card title="CLI Usage" icon="terminal" href="/guides/cli-usage">
+    Learn all CLI commands and options
+  </Card>
+  <Card title="Authentication" icon="key" href="/guides/authentication">
+    Understand how authentication and encryption work
+  </Card>
+  <Card title="Run Diagnostics" icon="stethoscope">
+    ```bash
+    happy doctor
+    ```
+  </Card>
+</CardGroup>

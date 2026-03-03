@@ -1,0 +1,535 @@
+---
+title: "happy-wire Package"
+description: "Shared message wire protocol types and Zod schemas for Happy ecosystem"
+---
+
+## Overview
+
+The `@slopus/happy-wire` package provides shared message types, wire protocol definitions, and Zod validation schemas used across all Happy packages. It ensures type-safe communication between clients (CLI, mobile, web) and the server.
+
+<Info>
+This is a shared types package that provides the contract for communication across the entire Happy ecosystem.
+</Info>
+
+## Package Information
+
+- **Package Name**: `@slopus/happy-wire`
+- **Published As**: `@slopus/happy-wire` (on npm)
+- **Version**: 0.1.0
+- **License**: MIT
+- **Repository**: [slopus/happy](https://github.com/slopus/happy/tree/main/packages/happy-wire)
+
+## Purpose & Scope
+
+Happy Wire serves as the single source of truth for:
+
+- **Wire Protocol Messages**: Structured message types for agent communication
+- **Session Protocol**: Session lifecycle and state management types
+- **Validation Schemas**: Zod schemas for runtime validation
+- **Type Safety**: Compile-time type checking across packages
+- **Message Metadata**: Common metadata fields for all messages
+
+## Installation
+
+```bash
+npm install @slopus/happy-wire
+```
+
+Or with yarn:
+
+```bash
+yarn add @slopus/happy-wire
+```
+
+## Package Exports
+
+### Main Entry Point
+```typescript
+import {
+  // Message types
+  AgentMessage,
+  SessionUpdate,
+  
+  // Zod schemas
+  MessageSchema,
+  SessionProtocolSchema,
+  
+  // Utilities
+  createMessageId,
+  validateMessage
+} from '@slopus/happy-wire'
+```
+
+Supports both ESM (`import`) and CommonJS (`require`) with full TypeScript types.
+
+## Dependencies
+
+### Validation
+- `zod` 3.25.76 - Schema validation and type inference
+
+### Utilities
+- `@paralleldrive/cuid2` ^2.2.2 - Collision-resistant unique IDs
+
+## Architecture
+
+### File Structure
+
+```
+src/
+├── index.ts                # Main exports
+├── messages.ts             # Core message type definitions
+├── sessionProtocol.ts      # Session protocol types and schemas
+├── legacyProtocol.ts       # Legacy message formats (backward compatibility)
+├── messageMeta.ts          # Common message metadata fields
+└── *.test.ts               # Unit tests for type validation
+```
+
+### Core Modules
+
+#### 1. Messages (`messages.ts`)
+
+Defines all message types exchanged between agents and clients:
+
+```typescript
+// Base message structure
+interface BaseMessage {
+  id: string
+  timestamp: number
+  type: string
+  sessionId: string
+}
+
+// Specific message types
+interface TextMessage extends BaseMessage {
+  type: 'text'
+  content: string
+  role: 'user' | 'assistant' | 'system'
+}
+
+interface ToolUseMessage extends BaseMessage {
+  type: 'tool_use'
+  toolName: string
+  input: unknown
+  output?: unknown
+}
+
+interface ErrorMessage extends BaseMessage {
+  type: 'error'
+  error: string
+  code?: string
+}
+
+// Union of all message types
+type AgentMessage = 
+  | TextMessage 
+  | ToolUseMessage 
+  | ErrorMessage
+  | ... // other message types
+```
+
+#### 2. Session Protocol (`sessionProtocol.ts`)
+
+Defines session lifecycle and state management:
+
+```typescript
+// Session states
+type SessionState = 
+  | 'creating'
+  | 'active'
+  | 'paused'
+  | 'completed'
+  | 'error'
+
+// Session metadata
+interface SessionInfo {
+  id: string
+  createdAt: number
+  updatedAt: number
+  state: SessionState
+  machineId: string
+  agentType: 'claude' | 'gemini' | 'acp'
+  metadata?: Record<string, unknown>
+}
+
+// Session updates (real-time)
+interface SessionUpdate {
+  sessionId: string
+  timestamp: number
+  type: 'state_change' | 'message' | 'metadata_update'
+  data: unknown
+}
+
+// Zod schemas for validation
+const SessionInfoSchema = z.object({
+  id: z.string(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  state: z.enum(['creating', 'active', 'paused', 'completed', 'error']),
+  machineId: z.string(),
+  agentType: z.enum(['claude', 'gemini', 'acp']),
+  metadata: z.record(z.unknown()).optional()
+})
+```
+
+#### 3. Message Metadata (`messageMeta.ts`)
+
+Common metadata fields shared across all messages:
+
+```typescript
+interface MessageMeta {
+  // Unique message identifier
+  id: string
+  
+  // Timestamp (Unix milliseconds)
+  timestamp: number
+  
+  // Session identifier
+  sessionId: string
+  
+  // Optional parent message ID (for threading)
+  parentId?: string
+  
+  // Optional correlation ID (for request-response pairing)
+  correlationId?: string
+  
+  // Optional metadata bag
+  metadata?: Record<string, unknown>
+}
+```
+
+#### 4. Legacy Protocol (`legacyProtocol.ts`)
+
+Backward-compatible message formats for older clients:
+
+```typescript
+// Legacy message format (v1)
+interface LegacyMessage {
+  // ... older format
+}
+
+// Migration utilities
+function migrateLegacyMessage(legacy: LegacyMessage): AgentMessage {
+  // Convert legacy format to current format
+}
+```
+
+## Key Features
+
+### Type-Safe Communication
+
+All message types are fully typed with TypeScript:
+
+```typescript
+import { AgentMessage, MessageSchema } from '@slopus/happy-wire'
+
+// Type checking at compile time
+const message: AgentMessage = {
+  id: 'msg_123',
+  timestamp: Date.now(),
+  type: 'text',
+  sessionId: 'session_456',
+  content: 'Hello, world!',
+  role: 'user'
+}
+
+// Runtime validation with Zod
+const validatedMessage = MessageSchema.parse(message)
+```
+
+### Runtime Validation
+
+Zod schemas provide runtime type checking:
+
+```typescript
+import { MessageSchema } from '@slopus/happy-wire'
+
+try {
+  const message = MessageSchema.parse(untrustedData)
+  // message is now validated and typed
+} catch (error) {
+  // Handle validation error
+  console.error('Invalid message format:', error)
+}
+```
+
+### Unique ID Generation
+
+Built-in ID generation for messages:
+
+```typescript
+import { createMessageId } from '@slopus/happy-wire'
+
+const messageId = createMessageId() // e.g., "clx3j9k0z0000xyz"
+```
+
+### Message Utilities
+
+```typescript
+import { 
+  isTextMessage, 
+  isToolUseMessage,
+  isErrorMessage 
+} from '@slopus/happy-wire'
+
+if (isTextMessage(message)) {
+  // TypeScript knows message.content exists
+  console.log(message.content)
+}
+```
+
+## Message Types
+
+### Text Messages
+
+User and assistant text exchanges:
+
+```typescript
+interface TextMessage {
+  type: 'text'
+  content: string
+  role: 'user' | 'assistant' | 'system'
+  // ... metadata
+}
+```
+
+### Tool Use Messages
+
+Agent tool/function invocations:
+
+```typescript
+interface ToolUseMessage {
+  type: 'tool_use'
+  toolName: string
+  input: unknown
+  output?: unknown
+  status: 'pending' | 'success' | 'error'
+  // ... metadata
+}
+```
+
+### Error Messages
+
+Error reporting:
+
+```typescript
+interface ErrorMessage {
+  type: 'error'
+  error: string
+  code?: string
+  stack?: string
+  // ... metadata
+}
+```
+
+### Status Messages
+
+Session status updates:
+
+```typescript
+interface StatusMessage {
+  type: 'status'
+  status: 'thinking' | 'typing' | 'idle' | 'waiting_input'
+  // ... metadata
+}
+```
+
+### Metadata Messages
+
+Session metadata updates:
+
+```typescript
+interface MetadataMessage {
+  type: 'metadata'
+  key: string
+  value: unknown
+  // ... metadata
+}
+```
+
+## Session Protocol
+
+### Session Lifecycle
+
+1. **Creating**: Session initialization in progress
+2. **Active**: Session running and accepting messages
+3. **Paused**: Session temporarily suspended
+4. **Completed**: Session finished successfully
+5. **Error**: Session encountered an error
+
+### Session Updates
+
+Real-time updates sent via WebSocket:
+
+```typescript
+interface SessionUpdate {
+  sessionId: string
+  timestamp: number
+  type: 'state_change' | 'message' | 'metadata_update'
+  data: unknown
+}
+```
+
+## Build Scripts
+
+### Development
+```bash
+yarn dev                    # Watch mode (not applicable for pure types)
+```
+
+### Build & Testing
+```bash
+yarn typecheck              # TypeScript type checking
+yarn build                  # Clean dist/ and build with pkgroll
+yarn test                   # Build and run Vitest tests
+```
+
+### Publishing
+```bash
+yarn prepublishOnly         # Runs build + test before publishing
+yarn release                # Release with release-it
+```
+
+## Testing
+
+Comprehensive unit tests ensure message format correctness:
+
+```typescript
+import { describe, it, expect } from 'vitest'
+import { MessageSchema, createMessageId } from '@slopus/happy-wire'
+
+describe('Message validation', () => {
+  it('validates text messages', () => {
+    const message = {
+      id: createMessageId(),
+      timestamp: Date.now(),
+      type: 'text',
+      sessionId: 'session_123',
+      content: 'Hello',
+      role: 'user'
+    }
+    
+    expect(() => MessageSchema.parse(message)).not.toThrow()
+  })
+  
+  it('rejects invalid messages', () => {
+    const invalid = { type: 'text' } // missing required fields
+    
+    expect(() => MessageSchema.parse(invalid)).toThrow()
+  })
+})
+```
+
+## Usage in Other Packages
+
+### In happy-cli
+
+```typescript
+import { AgentMessage, SessionUpdate } from '@slopus/happy-wire'
+
+function handleAgentMessage(message: AgentMessage) {
+  // Type-safe message handling
+}
+```
+
+### In happy-server
+
+```typescript
+import { SessionInfoSchema } from '@slopus/happy-wire'
+
+app.post('/sessions', (req, res) => {
+  const session = SessionInfoSchema.parse(req.body)
+  // Validated and typed session data
+})
+```
+
+### In happy-app
+
+```typescript
+import { MessageSchema } from '@slopus/happy-wire'
+
+function processWebSocketMessage(data: unknown) {
+  const message = MessageSchema.parse(data)
+  // Runtime validation ensures type safety
+}
+```
+
+## Versioning & Compatibility
+
+### Semantic Versioning
+
+- **Major version**: Breaking changes to message formats
+- **Minor version**: New message types or fields (backward compatible)
+- **Patch version**: Bug fixes and documentation
+
+### Backward Compatibility
+
+The `legacyProtocol.ts` module provides:
+
+- Migration utilities for older message formats
+- Graceful degradation for unsupported message types
+- Version detection and format conversion
+
+```typescript
+import { migrateLegacyMessage, isLegacyFormat } from '@slopus/happy-wire'
+
+if (isLegacyFormat(data)) {
+  const modern = migrateLegacyMessage(data)
+  // Process as current format
+}
+```
+
+## Development Guidelines
+
+### Adding New Message Types
+
+1. Define TypeScript interface in `messages.ts`
+2. Add Zod schema for runtime validation
+3. Export type and schema from `index.ts`
+4. Add unit tests in `messages.test.ts`
+5. Update documentation
+6. Bump minor version
+
+### Breaking Changes
+
+1. Keep old format in `legacyProtocol.ts`
+2. Add migration utility
+3. Update all consuming packages
+4. Bump major version
+5. Document migration path
+
+## Related Packages
+
+All Happy packages depend on happy-wire:
+
+- [happy-cli](/packages/happy-cli) - CLI client
+- [happy-app](/packages/happy-app) - Mobile/web application
+- [happy-server](/packages/happy-server) - Backend server
+- [happy-agent](/packages/happy-agent) - Lightweight agent client
+
+## Best Practices
+
+### Type Safety
+
+- Always use Zod schemas for runtime validation of untrusted data
+- Use TypeScript types for compile-time checking
+- Never cast or use `any` types
+
+### Message Design
+
+- Keep messages small and focused
+- Use metadata for optional fields
+- Include timestamp and ID in all messages
+- Use correlation IDs for request-response pairing
+
+### Schema Evolution
+
+- Make new fields optional for backward compatibility
+- Use discriminated unions for message types
+- Provide migration utilities for breaking changes
+- Test schema changes against real data
+
+## Requirements
+
+- TypeScript >= 5.0
+- Zod >= 3.0
+- Node.js >= 20.0.0 (for development and testing)

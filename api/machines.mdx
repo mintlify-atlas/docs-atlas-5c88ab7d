@@ -1,0 +1,445 @@
+---
+title: 'Machines'
+description: 'Machine registration and daemon state management API'
+---
+
+## Overview
+
+Machines represent physical devices running the Happy CLI. Machine metadata (hostname, platform, versions) and daemon state (PID, ports, status) are end-to-end encrypted.
+
+**Authentication Required**: All endpoints require Bearer token.
+
+## Machine Object
+
+<ResponseField name="id" type="string">
+  Unique machine identifier (client-generated)
+</ResponseField>
+
+<ResponseField name="metadata" type="string">
+  Base64-encoded encrypted machine metadata
+</ResponseField>
+
+<ResponseField name="metadataVersion" type="number">
+  Version number for optimistic concurrency control
+</ResponseField>
+
+<ResponseField name="daemonState" type="string | null">
+  Base64-encoded encrypted daemon runtime state
+</ResponseField>
+
+<ResponseField name="daemonStateVersion" type="number">
+  Daemon state version number
+</ResponseField>
+
+<ResponseField name="dataEncryptionKey" type="string | null">
+  Base64-encoded wrapped data encryption key
+</ResponseField>
+
+<ResponseField name="seq" type="number">
+  Machine sequence number
+</ResponseField>
+
+<ResponseField name="active" type="boolean">
+  Whether machine is currently online
+</ResponseField>
+
+<ResponseField name="activeAt" type="number">
+  Last activity timestamp (epoch milliseconds)
+</ResponseField>
+
+<ResponseField name="createdAt" type="number">
+  Registration timestamp (epoch milliseconds)
+</ResponseField>
+
+<ResponseField name="updatedAt" type="number">
+  Last update timestamp (epoch milliseconds)
+</ResponseField>
+
+## Register or Update Machine
+
+### POST /v1/machines
+
+Register new machine or return existing. This endpoint is idempotent - calling with the same machine ID returns the existing machine.
+
+<ParamField body="id" type="string" required>
+  Unique machine identifier (e.g., UUID)
+</ParamField>
+
+<ParamField body="metadata" type="string" required>
+  Base64-encoded encrypted machine metadata
+</ParamField>
+
+<ParamField body="daemonState" type="string">
+  Base64-encoded encrypted daemon state
+</ParamField>
+
+<ParamField body="dataEncryptionKey" type="string | null">
+  Base64-encoded wrapped encryption key
+</ParamField>
+
+<ResponseField name="machine" type="object">
+  The machine object
+</ResponseField>
+
+#### Example Request
+
+```bash
+curl -X POST https://api.happy-servers.com/v1/machines \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "machine-uuid-12345",
+    "metadata": "encrypted...",
+    "daemonState": "encrypted...",
+    "dataEncryptionKey": "wrappedKey..."
+  }'
+```
+
+#### Example Response (New Machine)
+
+```json
+{
+  "machine": {
+    "id": "machine-uuid-12345",
+    "metadata": "encrypted...",
+    "metadataVersion": 1,
+    "daemonState": "encrypted...",
+    "daemonStateVersion": 1,
+    "dataEncryptionKey": "wrappedKey...",
+    "active": false,
+    "activeAt": 1704067200000,
+    "createdAt": 1704067200000,
+    "updatedAt": 1704067200000
+  }
+}
+```
+
+#### Example Response (Existing Machine)
+
+```json
+{
+  "machine": {
+    "id": "machine-uuid-12345",
+    "metadata": "encrypted...",
+    "metadataVersion": 3,
+    "daemonState": "encrypted...",
+    "daemonStateVersion": 5,
+    "dataEncryptionKey": "wrappedKey...",
+    "active": true,
+    "activeAt": 1704070800000,
+    "createdAt": 1704067200000,
+    "updatedAt": 1704070800000
+  }
+}
+```
+
+### Machine Metadata Structure (Before Encryption)
+
+Machine metadata contains static information:
+
+```typescript
+{
+  host: string              // Hostname
+  platform: string          // OS platform (linux, darwin, win32)
+  happyCliVersion: string   // CLI version
+  homeDir: string           // User home directory
+  happyHomeDir: string      // Happy config directory (~/.happy)
+  happyLibDir: string       // Happy library directory
+}
+```
+
+### Daemon State Structure (Before Encryption)
+
+Daemon state contains runtime information:
+
+```typescript
+{
+  status: 'running' | 'shutting-down' | string
+  pid?: number              // Process ID
+  httpPort?: number         // HTTP server port
+  startedAt?: number        // Start timestamp (epoch ms)
+  shutdownRequestedAt?: number  // Shutdown request timestamp
+  shutdownSource?: 'mobile-app' | 'cli' | 'os-signal' | 'unknown'
+}
+```
+
+## List Machines
+
+### GET /v1/machines
+
+List all machines for authenticated user.
+
+#### Example Request
+
+```bash
+curl https://api.happy-servers.com/v1/machines \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+#### Example Response
+
+```json
+[
+  {
+    "id": "machine-uuid-12345",
+    "metadata": "encrypted...",
+    "metadataVersion": 3,
+    "daemonState": "encrypted...",
+    "daemonStateVersion": 5,
+    "dataEncryptionKey": "wrappedKey...",
+    "seq": 1,
+    "active": true,
+    "activeAt": 1704070800000,
+    "createdAt": 1704067200000,
+    "updatedAt": 1704070800000
+  },
+  {
+    "id": "machine-uuid-67890",
+    "metadata": "encrypted...",
+    "metadataVersion": 1,
+    "daemonState": null,
+    "daemonStateVersion": 0,
+    "dataEncryptionKey": "wrappedKey...",
+    "seq": 2,
+    "active": false,
+    "activeAt": 1704000000000,
+    "createdAt": 1704000000000,
+    "updatedAt": 1704000000000
+  }
+]
+```
+
+<Note>
+Machines are ordered by `lastActiveAt` descending (most recently active first).
+</Note>
+
+## Get Single Machine
+
+### GET /v1/machines/:id
+
+Retrieve a specific machine by ID.
+
+<ParamField path="id" type="string" required>
+  The machine ID
+</ParamField>
+
+<ResponseField name="machine" type="object">
+  The machine object
+</ResponseField>
+
+#### Example Request
+
+```bash
+curl https://api.happy-servers.com/v1/machines/machine-uuid-12345 \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+#### Example Response
+
+```json
+{
+  "machine": {
+    "id": "machine-uuid-12345",
+    "metadata": "encrypted...",
+    "metadataVersion": 3,
+    "daemonState": "encrypted...",
+    "daemonStateVersion": 5,
+    "dataEncryptionKey": "wrappedKey...",
+    "seq": 1,
+    "active": true,
+    "activeAt": 1704070800000,
+    "createdAt": 1704067200000,
+    "updatedAt": 1704070800000
+  }
+}
+```
+
+#### Error Responses
+
+**404 Not Found** - Machine not found or not owned by user
+```json
+{
+  "error": "Machine not found"
+}
+```
+
+## WebSocket Updates
+
+For real-time machine updates, connect via WebSocket with `machine-scoped` client type:
+
+```typescript
+const socket = io(serverUrl, {
+  auth: {
+    token: bearerToken,
+    clientType: 'machine-scoped',
+    machineId: 'machine-uuid-12345'
+  },
+  path: '/v1/updates'
+})
+```
+
+### Update Machine Metadata
+
+Emit `machine-update-metadata` event:
+
+```typescript
+socket.emitWithAck('machine-update-metadata', {
+  machineId: 'machine-uuid-12345',
+  metadata: 'encrypted...',
+  expectedVersion: 3
+})
+```
+
+**Response:**
+```typescript
+{
+  result: 'success',
+  version: 4,
+  metadata: 'encrypted...'
+}
+// or
+{
+  result: 'version-mismatch',
+  version: 5,
+  metadata: 'encrypted...'  // Current value from server
+}
+// or
+{
+  result: 'error'
+}
+```
+
+### Update Daemon State
+
+Emit `machine-update-state` event:
+
+```typescript
+socket.emitWithAck('machine-update-state', {
+  machineId: 'machine-uuid-12345',
+  daemonState: 'encrypted...',
+  expectedVersion: 5
+})
+```
+
+**Response:**
+```typescript
+{
+  result: 'success',
+  version: 6,
+  daemonState: 'encrypted...'
+}
+// or version-mismatch/error (same as metadata)
+```
+
+### Machine Alive Heartbeat
+
+Emit `machine-alive` event to mark machine as active:
+
+```typescript
+socket.emit('machine-alive', {
+  machineId: 'machine-uuid-12345',
+  time: Date.now()
+})
+```
+
+This updates the machine's `active` flag and `lastActiveAt` timestamp.
+
+## Events Emitted by Server
+
+The server emits these update events to subscribed clients:
+
+### new-machine Event
+
+Emitted when a machine is first registered:
+
+```typescript
+{
+  t: 'new-machine',
+  seq: 123,
+  kid: 'update-key',
+  machine: {
+    id: 'machine-uuid-12345',
+    metadata: 'encrypted...',
+    metadataVersion: 1,
+    daemonState: 'encrypted...',
+    daemonStateVersion: 1,
+    dataEncryptionKey: 'wrappedKey...',
+    active: false,
+    activeAt: 1704067200000,
+    createdAt: 1704067200000,
+    updatedAt: 1704067200000
+  }
+}
+```
+
+### update-machine Event
+
+Emitted when machine metadata or daemon state changes:
+
+```typescript
+{
+  t: 'update-machine',
+  seq: 124,
+  kid: 'update-key',
+  id: 'machine-uuid-12345',
+  metadata?: {
+    version: 2,
+    value: 'encrypted...'
+  },
+  daemonState?: {
+    version: 2,
+    value: 'encrypted...'
+  }
+}
+```
+
+## Offline Mode
+
+The CLI gracefully handles offline scenarios:
+
+- If registration fails due to network errors (ECONNREFUSED, ETIMEDOUT, etc.), the CLI creates a minimal local machine object
+- Sessions work offline without server connectivity
+- On reconnection, the CLI syncs machine state to server
+
+### Machine Registration Errors
+
+**403 Forbidden or 409 Conflict** - Machine ID already registered to different account:
+
+```json
+{
+  "error": "Machine already registered to another account"
+}
+```
+
+In this case, run `happy doctor clean` to reset local state and generate new machine ID.
+
+**500+ Server Error** - Server error, CLI enters offline mode:
+```json
+{
+  "error": "Server encountered an error"
+}
+```
+
+## Encryption
+
+Machine data uses the same client-side encryption as sessions:
+
+1. **Legacy variant**: XSalsa20-Poly1305 (NaCl secretbox)
+2. **DataKey variant**: AES-256-GCM with wrapped key
+
+The `dataEncryptionKey` field contains the wrapped key for the dataKey variant:
+```
+[version(1) | ephPublicKey(32) | nonce(24) | ciphertext(32) | authTag(16)]
+```
+
+See encryption documentation for full details.
+
+## Error Codes
+
+| Status | Error | Description |
+|--------|-------|-------------|
+| 404 | Machine not found | Machine doesn't exist or not owned by user |
+| 403 | Registration rejected | Machine ID conflict with another account |
+| 409 | Registration rejected | Machine ID conflict with another account |
+| 401 | Unauthorized | Missing or invalid Bearer token |
+| 500+ | Server error | Server error, client enters offline mode |

@@ -1,0 +1,388 @@
+---
+title: "happy-server Package"
+description: "Node.js backend server with real-time synchronization and WebSocket support"
+---
+
+## Overview
+
+The `happy-server` package is the backend Node.js server that powers the Happy ecosystem. It provides real-time synchronization, WebSocket connections, authentication, and data persistence for all Happy clients.
+
+<Info>
+This is a private server package that provides the backend infrastructure for happy-cli and happy-app.
+</Info>
+
+## Package Information
+
+- **Package Name**: `happy-server`
+- **Version**: 0.0.0
+- **License**: MIT
+- **Repository**: [slopus/happy-server](https://github.com/slopus/happy-server.git)
+- **Type**: Private package (not published)
+- **Runtime**: Node.js 20
+
+## Purpose & Scope
+
+Happy Server is the central backend in the Happy ecosystem:
+
+- Real-time WebSocket communication via Socket.io
+- RESTful API for session and user management
+- PostgreSQL database with Prisma ORM
+- Redis for caching and pub/sub
+- End-to-end message routing with encryption
+- User authentication and authorization
+- Session state management
+- Background job processing
+
+## Core Technology Stack
+
+### Runtime & Language
+- **Node.js** 20
+- **TypeScript** 5.9.3 (strict mode)
+
+### Web Framework
+- **Fastify** 5.2.0 - Fast and low overhead web framework
+- **Fastify Type Provider Zod** 4.0.2 - Type-safe route definitions
+- **Fastify CORS** 10.0.1 - CORS support
+- **Fastify Bearer Auth** 10.1.1 - Bearer token authentication
+
+### Database & Storage
+- **PostgreSQL** via **Prisma** 6.11.1 - ORM and query builder
+- **PGLite** (`@electric-sql/pglite` 0.3.15) - Embedded PostgreSQL for standalone mode
+- **Prisma Client** 6.11.1 - Auto-generated type-safe database client
+- **Prisma JSON Types Generator** 3.5.1 - JSON field typing
+
+### Caching & Pub/Sub
+- **Redis** via **ioredis** 5.6.1 - In-memory data store
+- **Socket.io Redis Streams Adapter** 0.2.2 - Distributed Socket.io
+
+### Real-time Communication
+- **Socket.io** 4.8.1 - WebSocket server
+- **Socket.io Adapter** 2.5.5 - Multi-server adapter interface
+
+### Validation & Types
+- **Zod** 3.25.76 - Schema validation
+- **Zod to JSON Schema** 3.24.3 - Convert Zod schemas to JSON Schema
+- **TypeScript** 5.9.3 - Static type checking
+- **Reflect Metadata** 0.2.2 - Metadata reflection
+
+### Cryptography & Security
+- **TweetNaCl** 1.0.3 - Cryptographic operations
+- **JSON Web Token** (`jsonwebtoken` 9.0.2) - JWT handling
+- **privacy-kit** 0.0.25 - Privacy utilities with Base64 encoding/decoding
+
+### External Services
+- **Axios** 1.6.8 - HTTP client
+- **Octokit** 5.0.3 - GitHub API client
+- **ElevenLabs** 1.54.0 - Text-to-speech API
+- **MinIO** 8.0.5 - S3-compatible object storage
+
+### Utilities
+- **date-fns** 4.1.0 - Date manipulation
+- **@date-fns/tz** 1.2.0 - Timezone support
+- **uuid** 9.0.1 - UUID generation
+- **chalk** 4.1.2 - Terminal styling
+- **tmp** 0.2.3 - Temporary files
+- **semver** 7.7.2 - Semantic versioning
+- **sharp** 0.34.3 - Image processing
+
+### Monitoring
+- **prom-client** 15.1.3 - Prometheus metrics
+- **pino-pretty** 13.0.0 - Pretty log formatting
+
+### Shared Types
+- `@slopus/happy-wire` ^0.1.0 - Shared wire protocol types (see [happy-wire](/packages/happy-wire))
+
+### Development & Testing
+- **tsx** 4.19.2 - TypeScript execution
+- **Vitest** 3.2.0 - Unit testing framework
+- **dotenv** 16.4.5 - Environment variable management
+- **dotenv-cli** 8.0.0 - CLI for dotenv
+
+## Architecture
+
+### Folder Structure
+
+```
+sources/
+├── app/                    # Application entry points and business logic
+│   ├── api.ts             # API server setup
+│   ├── timeout.ts         # Timeout handling
+│   ├── api/               # API routes and handlers
+│   ├── auth/              # Authentication logic
+│   ├── events/            # Event handling
+│   ├── feed/              # Activity feed
+│   ├── github/            # GitHub integration
+│   ├── kv/                # Key-value storage
+│   ├── monitoring/        # Monitoring and metrics
+│   ├── presence/          # User presence tracking
+│   ├── session/           # Session management
+│   └── social/            # Social features
+├── modules/                # Reusable modules (non-application logic)
+│   ├── ai/                # AI service wrappers
+│   ├── eventbus/          # Event bus for inter-process communication
+│   ├── lock/              # Distributed locking
+│   └── media/             # Media file processing
+├── storage/                # Database and storage utilities
+│   ├── db.ts              # Database client
+│   ├── inTx.ts            # Transaction wrapper
+│   ├── repeatKey.ts       # Key utilities
+│   ├── simpleCache.ts     # Caching utility
+│   └── types.ts           # Storage types
+├── services/               # Core services
+│   └── pubsub.ts          # Pub/sub service
+├── utils/                  # Low-level utilities
+├── recipes/                # Standalone scripts
+├── main.ts                 # Main entry point (production)
+└── standalone.ts           # Standalone mode entry point
+```
+
+### Architectural Principles
+
+#### 1. Functional Programming
+- Prefer functions over classes
+- Use functional and declarative patterns
+- Avoid enums, use maps instead
+
+#### 2. Modular Design
+- **Modules**: Abstract complexity, no application logic
+- **Applications**: Application-specific business logic
+- **Utilities**: Small, single-purpose functions
+
+#### 3. Transaction Management
+- Use `inTx` wrapper for database transactions
+- Use `afterTx` to emit events only after successful commit
+- Keep transactions focused and short-lived
+
+#### 4. Event-Driven Architecture
+- Event bus for inter-process communication
+- Supports both local and Redis-based distribution
+- Emit events after transactions complete
+
+#### 5. Idempotency
+- All operations designed to be idempotent
+- Clients may retry requests automatically
+- Multiple invocations produce same result as single invocation
+
+## Build Scripts
+
+### Development
+```bash
+yarn start                  # Start the server
+yarn dev                    # Start with auto-reload and dev env
+yarn standalone             # Start in standalone mode (embedded PGLite)
+```
+
+### Build
+```bash
+yarn build                  # TypeScript type checking
+yarn build:standalone       # Build standalone executable with Bun
+```
+
+### Database
+```bash
+yarn generate               # Generate Prisma client
+yarn migrate                # Run database migrations
+yarn migrate:reset          # Reset database and re-run migrations
+```
+
+### Testing
+```bash
+yarn test                   # Run Vitest tests
+```
+
+### Docker Services
+```bash
+yarn db                     # Start PostgreSQL in Docker
+yarn redis                  # Start Redis in Docker
+yarn s3                     # Start MinIO (S3-compatible) in Docker
+yarn s3:down                # Stop MinIO
+yarn s3:init                # Initialize MinIO bucket
+```
+
+### Hooks
+```bash
+yarn postinstall            # Auto-generate Prisma client after install
+```
+
+## API Routes
+
+API routes are organized in `/sources/app/api/routes/`:
+
+- Authentication and user management
+- Session CRUD operations
+- Real-time WebSocket connections
+- Machine registration and presence
+- GitHub integration
+- Feed and activity streams
+- Key-value storage
+
+All routes use:
+- Fastify for routing
+- Zod for request/response validation
+- Bearer token authentication
+- Type-safe route definitions
+
+## Database Schema
+
+Managed via Prisma ORM:
+
+- **Users**: User accounts and authentication
+- **Sessions**: Agent session metadata
+- **Machines**: Registered CLI/agent machines
+- **Events**: Activity and event log
+- **Social**: Friends and social graph
+- **KV Store**: Key-value pairs for flexible storage
+
+<Warning>
+Never create migrations manually. Migrations are created by project maintainers only.
+</Warning>
+
+## Real-time Communication
+
+### Socket.io Integration
+
+- WebSocket connections for real-time updates
+- Room-based broadcasting (user-specific, session-specific)
+- Redis adapter for multi-server scaling
+- Automatic reconnection handling
+- Event-based message routing
+
+### Message Flow
+
+1. Client connects via Socket.io with auth token
+2. Server validates token and joins user to room
+3. Client subscribes to session updates
+4. Server broadcasts updates to subscribed clients
+5. Clients receive real-time session state changes
+
+## Event Bus
+
+Centralized event system for:
+
+- Inter-process communication
+- Background job triggering
+- Real-time update broadcasting
+- Audit logging
+
+Supports both:
+- **Local mode**: In-process event emitter
+- **Redis mode**: Distributed across multiple servers
+
+## Security Features
+
+### Authentication
+- Challenge-response authentication with cryptographic signatures
+- JWT bearer tokens for API access
+- Token refresh mechanism
+- Session-based authentication
+
+### Authorization
+- User-scoped resource access
+- Session ownership validation
+- Rate limiting (TODO)
+
+### Encryption
+- End-to-end encryption handled by clients
+- Server routes encrypted messages without decryption
+- TweetNaCl for signature verification
+
+## Development Guidelines
+
+### Code Style
+
+- **4 spaces** for indentation (not 2 spaces)
+- **Strict TypeScript** with explicit types
+- **Functional patterns** over classes
+- **Absolute imports** using `@/` prefix
+- **Interfaces over types**
+- **No enums** - use maps instead
+
+### Naming Conventions
+
+- **Directories**: lowercase-with-dashes
+- **Files**: Match function names for utilities
+- **Test files**: `.spec.ts` suffix
+
+### Module Guidelines
+
+- Modules abstract complexity
+- Modules have no application-specific logic
+- Modules can depend on other modules
+- Prefer modules over application-specific code
+
+### Utility Functions
+
+1. Name file and function the same way
+2. Keep functions modular and focused
+3. Write tests BEFORE implementation
+4. Iterate until tests pass
+5. Document with JSDoc comments
+
+### Database Best Practices
+
+- Use `inTx` for all transactions
+- Do not update schema without necessity
+- Use `Json` type for complex fields
+- Only run `yarn generate` when types needed
+- Never create migrations yourself
+
+### Testing Approach
+
+- Write tests with Vitest
+- Test files colocated with source (`.spec.ts`)
+- For utilities, write tests first
+
+### Action Functions
+
+- Prefix with entity type, then action (e.g., `friendAdd`)
+- Return only essential data
+- Add JSDoc comment explaining logic
+- Keep comments in sync with implementation
+- Never run non-transactional operations (file uploads) in transactions
+
+## Logging
+
+Logs stored in `.logs/` directory:
+
+- Timestamped log files: `MM-DD-HH-MM-SS.log`
+- Both `time` (Unix ms) and `localTime` (HH:MM:ss.mmm)
+- Remote logging from CLI and mobile when `DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING=true`
+
+## Docker Deployment
+
+Multi-stage Dockerfile:
+
+1. **Builder stage**: Install dependencies and build
+2. **Runner stage**: Minimal runtime with necessary files
+3. **Exposed port**: 3000
+4. **Requirements**: FFmpeg and Python3
+
+## Environment Requirements
+
+- **Node.js** 20
+- **PostgreSQL** database
+- **Redis** server
+- **FFmpeg** (for media processing)
+- **Python3**
+
+## Related Packages
+
+- [happy-cli](/packages/happy-cli) - CLI that connects to this server
+- [happy-app](/packages/happy-app) - Mobile/web app that connects to this server
+- [happy-agent](/packages/happy-agent) - Lightweight agent control client
+- [happy-wire](/packages/happy-wire) - Shared wire protocol types
+
+## Standalone Mode
+
+The server supports standalone mode with embedded PGLite:
+
+```bash
+yarn build:standalone       # Build standalone executable
+./dist/happy-server         # Run standalone binary
+```
+
+Standalone mode includes:
+- Embedded PostgreSQL (PGLite)
+- All migrations bundled
+- Single binary deployment
+- No external database required

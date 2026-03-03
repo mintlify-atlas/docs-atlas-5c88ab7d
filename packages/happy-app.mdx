@@ -1,0 +1,388 @@
+---
+title: "happy-app Package"
+description: "Cross-platform mobile and web application for remote AI agent control"
+---
+
+## Overview
+
+The `happy-app` package is a React Native application built with Expo that provides a mobile and web interface for remotely controlling AI coding agents. It enables users to monitor and interact with coding sessions from their phone, tablet, or desktop browser.
+
+<Info>
+This is the mobile/web client application that connects to happy-cli sessions for remote control and monitoring.
+</Info>
+
+## Package Information
+
+- **Package Name**: `happy-app`
+- **Version**: 1.0.0
+- **License**: MIT
+- **Type**: Private package (not published to npm)
+
+## Purpose & Scope
+
+Happy App is the front-end client in the Happy ecosystem:
+
+- **Mobile Apps**: Native iOS and Android applications
+- **Web App**: Progressive web application
+- **Desktop App**: macOS desktop app via Tauri integration
+
+Key capabilities:
+- Real-time monitoring of AI coding sessions
+- Remote control of agent interactions
+- QR code-based authentication and pairing
+- End-to-end encrypted communication
+- Multi-session management
+- Voice communication via LiveKit
+- Cross-platform responsive design
+
+## Platform Support
+
+### Mobile
+- **iOS**: Native app via React Native
+- **Android**: Native app via React Native
+
+### Web
+- **Browser**: Progressive Web App with full feature parity
+
+### Desktop
+- **macOS**: Native desktop app via Tauri (experimental)
+
+## Core Technology Stack
+
+### Framework & Runtime
+- **React Native** 0.81.4 with **React** 19.1.0
+- **Expo SDK** 54.0.0
+- **TypeScript** 5.9.3 (strict mode)
+- **Expo Router** v6 for file-based routing
+
+### Styling
+- **Unistyles** 3.0.21 - Cross-platform styling with themes and breakpoints
+- **Reanimated** 4.2.1 - High-performance animations
+- **Skia** 2.2.12 - Advanced 2D graphics
+
+### State & Data Management
+- **Zustand** 5.0.6 - Lightweight state management
+- **MMKV** 3.3.3 - Fast key-value storage
+- **Async Storage** 2.2.0 - Persistent storage
+
+### Communication
+- **Socket.io Client** 4.8.1 - Real-time WebSocket connections
+- **Axios** 1.10.0 - HTTP client
+
+### Cryptography
+- **libsodium** (via `@more-tech/react-native-libsodium` 1.5.5) - End-to-end encryption
+- **rn-encryption** 2.5.0 - React Native encryption utilities
+- **react-native-quick-base64** 2.2.1 - Fast Base64 encoding/decoding
+
+### Real-time Features
+- **LiveKit** (`@livekit/react-native` 2.9.0) - Voice communication
+- **WebRTC** (`@livekit/react-native-webrtc` 137.0.0) - Real-time communication
+
+### UI Components & Features
+- **Expo UI** 0.2.0-beta.3 - UI component library
+- **Flash List** (`@shopify/flash-list` 2.0.2) - High-performance lists
+- **React Native SVG** 15.12.1 - SVG rendering
+- **Lottie** 7.3.1 - Animation playback
+- **QRCode** 1.5.4 - QR code generation
+
+### Monetization & Analytics
+- **RevenueCat** (react-native-purchases 9.4.2) - In-app purchases
+- **PostHog** (posthog-react-native 4.16.2) - Product analytics
+
+### Shared Types
+- `@slopus/happy-wire` ^0.1.0 - Shared wire protocol types (see [happy-wire](/packages/happy-wire))
+
+### Development
+- **Vitest** 3.2.4 - Unit testing framework
+- **TSX** 4.20.4 - TypeScript execution
+- **Patch Package** 8.0.0 - NPM package patching
+
+## Directory Structure
+
+```
+sources/
+├── app/                    # Expo Router screens (file-based routing)
+│   └── (app)/             # Authenticated app screens
+├── auth/                   # Authentication logic (QR code based)
+├── components/             # Reusable UI components
+│   ├── CommandPalette/    # Command palette UI
+│   ├── autocomplete/      # Autocomplete components
+│   ├── diff/              # Code diff visualization
+│   ├── markdown/          # Markdown rendering
+│   ├── navigation/        # Navigation components
+│   ├── qr/                # QR code components
+│   ├── tools/             # Tool components
+│   └── usage/             # Usage tracking UI
+├── sync/                   # Real-time sync engine with encryption
+│   ├── encryption/        # Encryption utilities
+│   ├── git-parsers/       # Git data parsers
+│   ├── prompt/            # Prompt handling
+│   ├── reducer/           # State reducers
+│   └── revenueCat/        # RevenueCat integration
+├── text/                   # Internationalization (i18n)
+│   └── translations/      # Translation files (en, ru, pl, es, ca, it, pt, ja, zh-Hans)
+├── hooks/                  # Custom React hooks
+├── utils/                  # Utility functions
+├── modal/                  # Modal system
+├── realtime/               # Real-time communication
+├── encryption/             # Encryption layer
+├── constants/              # App constants
+├── assets/                 # Images, fonts, animations
+└── scripts/                # Build and development scripts
+```
+
+## Package Exports
+
+This is a private package that does not export modules. It's built and deployed as:
+- iOS app bundle (.ipa)
+- Android app bundle (.aab/.apk)
+- Web application
+- macOS desktop app (via Tauri)
+
+## Build Scripts
+
+### Development
+```bash
+yarn start                  # Start Expo development server
+yarn ios                    # Run on iOS simulator
+yarn android                # Run on Android emulator
+yarn web                    # Run in web browser
+```
+
+### Build Variants
+```bash
+# iOS variants
+yarn ios:dev                # Development build
+yarn ios:preview            # Preview build
+yarn ios:production         # Production build
+yarn ios:connected-device   # Run on connected iOS device
+
+# Android variants
+yarn android:dev            # Development build
+yarn android:preview        # Preview build
+yarn android:production     # Production build
+
+# Expo start variants
+yarn start:dev              # Start dev variant
+yarn start:preview          # Start preview variant
+yarn start:production       # Start production variant
+```
+
+### macOS Desktop (Tauri)
+```bash
+yarn tauri:dev              # Run with hot reload
+yarn tauri:build:dev        # Build dev variant
+yarn tauri:build:preview    # Build preview variant
+yarn tauri:build:production # Build production variant
+```
+
+### Testing & Type Checking
+```bash
+yarn test                   # Run Vitest tests
+yarn typecheck              # TypeScript type checking
+```
+
+### Release Management
+```bash
+# Build releases
+yarn release:build:developer        # Build developer variants
+yarn release:build:appstore         # Build app store releases
+
+# Over-the-air updates
+yarn ota                            # Deploy preview OTA update
+yarn ota:production                 # Deploy production OTA update (via workflow)
+```
+
+### Utility Scripts
+```bash
+yarn prebuild               # Generate native iOS/Android directories
+yarn generate-theme         # Generate theme files
+yarn postinstall            # Run patch-package and setup Skia
+```
+
+## Architecture
+
+### Key Patterns
+
+#### 1. Authentication Flow
+QR code-based authentication using expo-camera:
+- Challenge-response mechanism with cryptographic signatures
+- End-to-end encrypted key exchange
+- Persistent session management
+
+#### 2. Real-time Sync Engine
+WebSocket-based synchronization:
+- Automatic reconnection with exponential backoff
+- Optimistic concurrency control
+- State management via custom reducers
+- End-to-end encryption for all messages
+
+#### 3. Multi-Session Management
+Manage multiple agent sessions simultaneously:
+- Session list with real-time updates
+- Per-session state isolation
+- Session switching and monitoring
+
+#### 4. Responsive Design
+Unistyles-based cross-platform styling:
+- Theme system with dark/light modes
+- Breakpoint-based responsive layouts
+- Platform-specific adaptations (iOS/Android/Web)
+
+#### 5. Internationalization
+Full i18n support with 9 languages:
+- Translation function `t()` for all user-visible strings
+- Dynamic language switching
+- Fallback to English for missing translations
+
+### Important Files
+
+- `sources/sync/types.ts` - Core type definitions for sync protocol
+- `sources/sync/reducer.ts` - State management logic for sync operations
+- `sources/auth/AuthContext.tsx` - Authentication state management
+- `sources/app/_layout.tsx` - Root navigation structure
+- `sources/text/index.ts` - i18n system entry point
+- `sources/components/Header.tsx` - Custom navigation header
+
+## Styling with Unistyles
+
+### Core Principles
+
+1. **Always use `StyleSheet.create`** from 'react-native-unistyles'
+2. **Provide styles directly** to React Native components
+3. **Use `useStyles` hook** only for custom components
+4. **Access theme and runtime** via function mode
+5. **Use variants** for state-based styling
+6. **Leverage breakpoints** for responsive design
+
+### Example
+
+```typescript
+import { StyleSheet } from 'react-native-unistyles'
+import { View, Text } from 'react-native'
+
+const styles = StyleSheet.create((theme, runtime) => ({
+    container: {
+        flex: 1,
+        backgroundColor: theme.colors.background,
+        paddingTop: runtime.insets.top,
+        paddingHorizontal: theme.margins.md,
+    },
+    text: {
+        color: theme.colors.typography,
+        fontSize: 16,
+    }
+}))
+
+const MyComponent = () => {
+    return (
+        <View style={styles.container}>
+            <Text style={styles.text}>Hello World</Text>
+        </View>
+    )
+}
+```
+
+### Special Cases
+
+**Expo Image**: Size properties must be inline styles, `tintColor` must be set on component:
+
+```typescript
+import { Image } from 'expo-image'
+
+<Image 
+    style={[{ width: 100, height: 100 }, styles.image]}
+    tintColor={theme.colors.primary}
+    source={{ uri: 'https://example.com/image.jpg' }}
+/>
+```
+
+## Internationalization (i18n)
+
+### Supported Languages
+
+- English (en)
+- Russian (ru)
+- Polish (pl)
+- Spanish (es)
+- Catalan (ca)
+- Italian (it)
+- Portuguese (pt)
+- Japanese (ja)
+- Chinese Simplified (zh-Hans)
+
+### Usage
+
+```typescript
+import { t } from '@/text'
+
+// Simple constants
+t('common.cancel')              // "Cancel"
+t('settings.title')             // "Settings"
+
+// Functions with parameters
+t('common.welcome', { name: 'Steve' })           // "Welcome, Steve!"
+t('time.minutesAgo', { count: 5 })               // "5 minutes ago"
+```
+
+### Key Sections
+
+- `common.*` - Universal UI strings
+- `settings.*` - Settings screen
+- `session.*` - Session management
+- `errors.*` - Error messages
+- `modals.*` - Modal dialogs
+- `components.*` - Component-specific strings
+
+## Development Guidelines
+
+### Code Style
+
+- Use **4 spaces** for indentation
+- Use **yarn** for package management
+- Path alias `@/*` maps to `./sources/*`
+- TypeScript strict mode enabled
+- Run `yarn typecheck` after all changes
+
+### Best Practices
+
+- **Always use `t(...)` function** for user-visible strings
+- **Never use Alert module** - use `@sources/modal/index.ts` instead
+- **Apply layout width constraints** from `@/components/layout` for responsive design
+- **Use `useHappyAction`** from `@sources/hooks/useHappyAction.ts` for async operations
+- **Use `AsyncLock`** for exclusive async locks
+- **Never use custom headers** in navigation (use NavigationHeader)
+- **Always wrap pages in memo**
+- **Put styles at the end** of component files
+
+### Navigation
+
+- Set screen parameters in `_layout.tsx` when possible
+- Use expo-router API (not react-navigation)
+- Store app pages in `@sources/app/(app)/`
+- Always show header on all screens
+
+### Components
+
+- Use `ItemList` for most UI containers
+- Use `Avatar` component for avatars
+- Use `NavigationHeader` for consistent headers
+- For hotkeys, use `useGlobalKeyboard` (Web only)
+
+## Related Packages
+
+- [happy-cli](/packages/happy-cli) - CLI for starting and managing agent sessions
+- [happy-server](/packages/happy-server) - Backend server with real-time sync
+- [happy-agent](/packages/happy-agent) - Lightweight agent control client
+- [happy-wire](/packages/happy-wire) - Shared wire protocol types
+
+## Platform Priorities
+
+- **Primary**: iOS and Android
+- **Secondary**: Web
+- Avoid web-specific implementations unless explicitly required
+
+## Environment Variables
+
+- `APP_ENV` - Build environment: `development`, `preview`, or `production`
+- `NODE_ENV` - Node environment setting

@@ -1,0 +1,500 @@
+---
+title: 'Sessions'
+description: 'Session creation, retrieval, and management API'
+---
+
+## Overview
+
+Sessions represent Claude Code conversations. All session data (metadata, agent state, messages) is end-to-end encrypted by the client before transmission.
+
+**Authentication Required**: All endpoints require Bearer token.
+
+## Session Object
+
+<ResponseField name="id" type="string">
+  Unique session identifier (CUID)
+</ResponseField>
+
+<ResponseField name="seq" type="number">
+  Session sequence number for ordering
+</ResponseField>
+
+<ResponseField name="metadata" type="string">
+  Base64-encoded encrypted session metadata (path, host, version, etc.)
+</ResponseField>
+
+<ResponseField name="metadataVersion" type="number">
+  Version number for optimistic concurrency control
+</ResponseField>
+
+<ResponseField name="agentState" type="string | null">
+  Base64-encoded encrypted agent state (permissions, requests)
+</ResponseField>
+
+<ResponseField name="agentStateVersion" type="number">
+  Agent state version number
+</ResponseField>
+
+<ResponseField name="dataEncryptionKey" type="string | null">
+  Base64-encoded wrapped data encryption key (for dataKey variant)
+</ResponseField>
+
+<ResponseField name="active" type="boolean">
+  Whether session is currently active
+</ResponseField>
+
+<ResponseField name="activeAt" type="number">
+  Last activity timestamp (epoch milliseconds)
+</ResponseField>
+
+<ResponseField name="createdAt" type="number">
+  Creation timestamp (epoch milliseconds)
+</ResponseField>
+
+<ResponseField name="updatedAt" type="number">
+  Last update timestamp (epoch milliseconds)
+</ResponseField>
+
+## Create or Load Session
+
+### POST /v1/sessions
+
+Create new session or load existing by tag. This endpoint is idempotent - calling with the same tag returns the existing session.
+
+<ParamField body="tag" type="string" required>
+  Unique tag for session deduplication (e.g., directory path)
+</ParamField>
+
+<ParamField body="metadata" type="string" required>
+  Base64-encoded encrypted metadata JSON
+</ParamField>
+
+<ParamField body="agentState" type="string | null">
+  Base64-encoded encrypted agent state JSON
+</ParamField>
+
+<ParamField body="dataEncryptionKey" type="string | null">
+  Base64-encoded wrapped encryption key (for AES-GCM variant)
+</ParamField>
+
+<ResponseField name="session" type="object">
+  The session object (see Session Object above)
+</ResponseField>
+
+#### Example Request
+
+```bash
+curl -X POST https://api.happy-servers.com/v1/sessions \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tag": "/home/user/project",
+    "metadata": "nonce24bytes...ciphertext...",
+    "agentState": null,
+    "dataEncryptionKey": "wrappedKey..."
+  }'
+```
+
+#### Example Response
+
+```json
+{
+  "session": {
+    "id": "clx1234567890",
+    "seq": 1,
+    "metadata": "nonce24bytes...ciphertext...",
+    "metadataVersion": 1,
+    "agentState": null,
+    "agentStateVersion": 0,
+    "dataEncryptionKey": "wrappedKey...",
+    "active": false,
+    "activeAt": 1704067200000,
+    "createdAt": 1704067200000,
+    "updatedAt": 1704067200000,
+    "lastMessage": null
+  }
+}
+```
+
+### Metadata Structure (Before Encryption)
+
+The metadata field contains JSON encrypted by the client:
+
+```typescript
+{
+  path: string              // Working directory path
+  host: string              // Hostname
+  homeDir: string           // User home directory
+  happyHomeDir: string      // Happy config directory
+  happyLibDir: string       // Happy library directory
+  happyToolsDir: string     // Happy tools directory
+  version?: string          // Happy CLI version
+  name?: string             // Session display name
+  os?: string               // Operating system
+  machineId?: string        // Associated machine ID
+  claudeSessionId?: string  // Claude Code session ID
+  tools?: string[]          // Available tools
+  slashCommands?: string[]  // Available slash commands
+  summary?: {               // Session summary
+    text: string
+    updatedAt: number
+  }
+  startedFromDaemon?: boolean
+  hostPid?: number
+  startedBy?: 'daemon' | 'terminal'
+  lifecycleState?: 'running' | 'archiveRequested' | 'archived'
+  lifecycleStateSince?: number
+  archivedBy?: string
+  archiveReason?: string
+  flavor?: string
+  sandbox?: object | null
+  dangerouslySkipPermissions?: boolean | null
+}
+```
+
+### Agent State Structure (Before Encryption)
+
+```typescript
+{
+  controlledByUser?: boolean
+  requests?: {
+    [id: string]: {
+      tool: string
+      arguments: any
+      createdAt: number
+    }
+  }
+  completedRequests?: {
+    [id: string]: {
+      tool: string
+      arguments: any
+      createdAt: number
+      completedAt: number
+      status: 'canceled' | 'denied' | 'approved'
+      reason?: string
+      mode?: string
+      decision?: 'approved' | 'approved_for_session' | 'denied' | 'abort'
+      allowTools?: string[]
+    }
+  }
+}
+```
+
+## List Sessions
+
+### GET /v1/sessions
+
+List all sessions for authenticated user (legacy endpoint).
+
+<ResponseField name="sessions" type="array">
+  Array of session objects (up to 150, most recent first)
+</ResponseField>
+
+#### Example Request
+
+```bash
+curl https://api.happy-servers.com/v1/sessions \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+#### Example Response
+
+```json
+{
+  "sessions": [
+    {
+      "id": "clx1234567890",
+      "seq": 1,
+      "metadata": "encrypted...",
+      "metadataVersion": 3,
+      "agentState": "encrypted...",
+      "agentStateVersion": 2,
+      "dataEncryptionKey": "wrappedKey...",
+      "active": true,
+      "activeAt": 1704067200000,
+      "createdAt": 1704067200000,
+      "updatedAt": 1704070800000,
+      "lastMessage": null
+    }
+  ]
+}
+```
+
+## List Active Sessions
+
+### GET /v2/sessions/active
+
+List currently active sessions (active within last 15 minutes).
+
+<ParamField query="limit" type="number" default="150">
+  Maximum sessions to return (1-500)
+</ParamField>
+
+<ResponseField name="sessions" type="array">
+  Array of active session objects, ordered by last activity
+</ResponseField>
+
+#### Example Request
+
+```bash
+curl "https://api.happy-servers.com/v2/sessions/active?limit=50" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+#### Example Response
+
+```json
+{
+  "sessions": [
+    {
+      "id": "clx1234567890",
+      "seq": 1,
+      "metadata": "encrypted...",
+      "metadataVersion": 3,
+      "agentState": "encrypted...",
+      "agentStateVersion": 2,
+      "dataEncryptionKey": "wrappedKey...",
+      "active": true,
+      "activeAt": 1704070800000,
+      "createdAt": 1704067200000,
+      "updatedAt": 1704070800000
+    }
+  ]
+}
+```
+
+## Paginated Session List
+
+### GET /v2/sessions
+
+List sessions with cursor-based pagination and change tracking.
+
+<ParamField query="cursor" type="string">
+  Pagination cursor from previous response (format: `cursor_v1_<id>`)
+</ParamField>
+
+<ParamField query="limit" type="number" default="50">
+  Results per page (1-200)
+</ParamField>
+
+<ParamField query="changedSince" type="number">
+  Only return sessions updated after this timestamp (epoch ms)
+</ParamField>
+
+<ResponseField name="sessions" type="array">
+  Array of session objects
+</ResponseField>
+
+<ResponseField name="nextCursor" type="string | null">
+  Cursor for next page, null if no more results
+</ResponseField>
+
+<ResponseField name="hasNext" type="boolean">
+  Whether more results are available
+</ResponseField>
+
+#### Example Request
+
+```bash
+curl "https://api.happy-servers.com/v2/sessions?limit=50&changedSince=1704067200000" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+#### Example Response
+
+```json
+{
+  "sessions": [
+    {
+      "id": "clx9876543210",
+      "seq": 2,
+      "metadata": "encrypted...",
+      "metadataVersion": 1,
+      "agentState": null,
+      "agentStateVersion": 0,
+      "dataEncryptionKey": "wrappedKey...",
+      "active": false,
+      "activeAt": 1704070800000,
+      "createdAt": 1704070800000,
+      "updatedAt": 1704070800000
+    }
+  ],
+  "nextCursor": "cursor_v1_clx9876543210",
+  "hasNext": true
+}
+```
+
+## Get Session Messages
+
+### GET /v1/sessions/:sessionId/messages
+
+Retrieve messages for a session.
+
+<ParamField path="sessionId" type="string" required>
+  The session ID
+</ParamField>
+
+<ResponseField name="messages" type="array">
+  Array of message objects (up to 150, most recent first)
+</ResponseField>
+
+#### Message Object
+
+<ResponseField name="id" type="string">
+  Message ID
+</ResponseField>
+
+<ResponseField name="seq" type="number">
+  Message sequence number
+</ResponseField>
+
+<ResponseField name="content" type="object">
+  Encrypted message content: `{ t: "encrypted", c: "base64..." }`
+</ResponseField>
+
+<ResponseField name="localId" type="string | null">
+  Client-assigned temporary ID
+</ResponseField>
+
+<ResponseField name="createdAt" type="number">
+  Creation timestamp (epoch ms)
+</ResponseField>
+
+<ResponseField name="updatedAt" type="number">
+  Last update timestamp (epoch ms)
+</ResponseField>
+
+#### Example Request
+
+```bash
+curl https://api.happy-servers.com/v1/sessions/clx1234567890/messages \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+#### Example Response
+
+```json
+{
+  "messages": [
+    {
+      "id": "msg_abc123",
+      "seq": 5,
+      "content": {
+        "t": "encrypted",
+        "c": "nonce12bytes...ciphertext...authTag16bytes"
+      },
+      "localId": "uuid-from-client",
+      "createdAt": 1704070800000,
+      "updatedAt": 1704070800000
+    }
+  ]
+}
+```
+
+### Message Content Structure (Before Encryption)
+
+Message content is encrypted by client:
+
+**User Message:**
+```typescript
+{
+  role: 'user',
+  content: {
+    type: 'text',
+    text: string
+  },
+  localKey?: string,
+  meta?: {
+    sentFrom?: string
+    permissionMode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan'
+    model?: string | null
+    fallbackModel?: string | null
+    customSystemPrompt?: string | null
+    appendSystemPrompt?: string | null
+    allowedTools?: string[] | null
+    disallowedTools?: string[] | null
+  }
+}
+```
+
+**Agent Message:**
+```typescript
+{
+  role: 'agent',
+  content: {
+    type: 'output' | 'codex' | 'acp' | 'event',
+    data: any
+  },
+  meta?: { ... }
+}
+```
+
+## Delete Session
+
+### DELETE /v1/sessions/:sessionId
+
+Delete a session and all associated messages.
+
+<ParamField path="sessionId" type="string" required>
+  The session ID to delete
+</ParamField>
+
+<ResponseField name="success" type="boolean">
+  Whether deletion succeeded
+</ResponseField>
+
+#### Example Request
+
+```bash
+curl -X DELETE https://api.happy-servers.com/v1/sessions/clx1234567890 \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+#### Example Response
+
+```json
+{
+  "success": true
+}
+```
+
+#### Error Responses
+
+**404 Not Found** - Session not found or not owned by user
+```json
+{
+  "error": "Session not found or not owned by user"
+}
+```
+
+## WebSocket Updates
+
+For real-time session updates (metadata, agent state, messages), use WebSocket connection. See the protocol documentation for details on:
+
+- `update-metadata` - Update session metadata with version control
+- `update-state` - Update agent state with version control
+- `message` - Send encrypted message to session
+- `session-alive` - Heartbeat to mark session as active
+- `session-end` - Mark session as ended
+
+## Encryption
+
+All session data uses client-side encryption:
+
+1. **Legacy variant** (NaCl secretbox): XSalsa20-Poly1305
+   - Binary format: `[nonce(24) | ciphertext+auth]`
+   - Base64 encoded for transport
+
+2. **DataKey variant** (AES-256-GCM): 
+   - Binary format: `[version(1) | nonce(12) | ciphertext | authTag(16)]`
+   - Data encryption key wrapped with X25519 box
+   - Base64 encoded for transport
+
+See the encryption documentation for full details.
+
+## Error Codes
+
+| Status | Error | Description |
+|--------|-------|-------------|
+| 404 | Session not found | Session doesn't exist or not owned by user |
+| 401 | Unauthorized | Missing or invalid Bearer token |

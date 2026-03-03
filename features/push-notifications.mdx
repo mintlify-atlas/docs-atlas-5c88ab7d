@@ -1,0 +1,332 @@
+---
+title: 'Push Notifications'
+description: 'Get real-time alerts when your AI agents need attention'
+icon: 'bell'
+---
+
+# Push Notifications
+
+Never miss important events from your AI coding agents. Happy Coder sends push notifications to your phone when your agent needs permission, encounters an error, or completes a task.
+
+## Notification Types
+
+### Permission Requests
+
+When your agent needs approval to perform an action:
+
+<Card title="Example: File Edit Permission" icon="file-pen">
+  **"Claude wants to edit src/config.ts"**
+  
+  Tap to review the changes and approve or deny.
+</Card>
+
+<Card title="Example: Command Execution" icon="terminal">
+  **"Claude wants to run: npm install"**
+  
+  Review the command details before allowing execution.
+</Card>
+
+<Note>
+Permission notifications are sent immediately when the agent makes a request. The agent pauses until you respond.
+</Note>
+
+### Error Alerts
+
+Get notified when something goes wrong:
+
+- **Build failures** - Test failures, compilation errors
+- **Tool errors** - Failed bash commands, file access issues
+- **API errors** - Rate limits, authentication failures
+- **Session crashes** - Unexpected termination
+
+<Warning>
+Error notifications help you catch issues early, but the agent will attempt to recover automatically when possible.
+</Warning>
+
+### Task Completion
+
+Know when long-running tasks finish:
+
+<AccordionGroup>
+  <Accordion title="Test Suite Completion">
+    **"Claude finished running tests"**
+    
+    See the summary: 127 passed, 2 failed
+  </Accordion>
+  
+  <Accordion title="Build Completion">
+    **"Build completed successfully"**
+    
+    Your production bundle is ready.
+  </Accordion>
+  
+  <Accordion title="Refactor Completion">
+    **"Refactoring complete: 15 files updated"**
+    
+    Review the changes when you're ready.
+  </Accordion>
+</AccordionGroup>
+
+### Status Updates
+
+<CardGroup cols={2}>
+  <Card title="Session Started" icon="play">
+    New session spawned from mobile app
+  </Card>
+  <Card title="Session Stopped" icon="stop">
+    Session terminated normally or crashed
+  </Card>
+  <Card title="Daemon Offline" icon="server">
+    Daemon stopped or lost connection
+  </Card>
+  <Card title="Device Reconnected" icon="wifi">
+    Computer came back online
+  </Card>
+</CardGroup>
+
+## How Notifications Work
+
+### Real-Time Delivery
+
+Notifications are triggered by WebSocket events from your daemon:
+
+```mermaid
+sequenceDiagram
+    participant Agent as AI Agent
+    participant Daemon as Local Daemon
+    participant Server as Backend Server
+    participant Mobile as Mobile App
+    
+    Agent->>Daemon: Permission needed
+    Daemon->>Server: Encrypted event
+    Server->>Mobile: Push notification
+    Mobile-->>User: Alert with sound/banner
+    User->>Mobile: Tap notification
+    Mobile->>Server: Fetch full context
+    Server->>Daemon: Forward response
+    Daemon->>Agent: Permission granted
+```
+
+**Latency:** Typically under 500ms from event to notification delivery.
+
+### Platform Integration
+
+<Tabs>
+  <Tab title="iOS">
+    Uses Apple Push Notification Service (APNs):
+    
+    - **Rich notifications** - Preview message content
+    - **Action buttons** - Approve/Deny directly from notification
+    - **Grouped notifications** - Multiple events grouped by session
+    - **Critical alerts** - Option to bypass Do Not Disturb (permission required)
+    
+    <Info>
+    Configure notification settings in iOS Settings > Happy Coder
+    </Info>
+  </Tab>
+  
+  <Tab title="Android">
+    Uses Firebase Cloud Messaging (FCM):
+    
+    - **Heads-up notifications** - Floating alerts for urgent events
+    - **Notification channels** - Separate controls for each event type
+    - **Inline replies** - Send messages without opening app
+    - **Custom sounds** - Different sounds for each notification type
+    
+    <Info>
+    Configure notification settings in Android Settings > Apps > Happy Coder > Notifications
+    </Info>
+  </Tab>
+  
+  <Tab title="Web">
+    Uses Web Push API (browser notifications):
+    
+    - **Desktop notifications** - Native OS notifications
+    - **Sound alerts** - Optional audio for important events
+    - **Focus mode** - Temporarily mute non-critical notifications
+    
+    <Note>
+    Grant notification permission when prompted by your browser.
+    </Note>
+  </Tab>
+</Tabs>
+
+## Notification Settings
+
+### Event Filtering
+
+Customize which events trigger notifications:
+
+| Event Type | Default | Description |
+|------------|---------|-------------|
+| Permission Requests | **On** | Always notify for approvals |
+| Errors | **On** | Critical failures only |
+| Task Completion | **Off** | Only long-running tasks |
+| Status Changes | **Off** | Session lifecycle events |
+| Message Replies | **Off** | Agent responses to your messages |
+
+### Per-Session Settings
+
+Override global settings for specific sessions:
+
+- **Mute session** - Disable all notifications temporarily
+- **Priority mode** - Only critical events (errors, permissions)
+- **Quiet hours** - Respect Do Not Disturb schedules
+
+<Accordion title="How to mute a session">
+  1. Open the session in the mobile app
+  2. Tap the menu icon (⋯)
+  3. Select "Mute notifications"
+  4. Choose duration (1 hour, until manually unmuted, etc.)
+</Accordion>
+
+### Notification Channels (Android)
+
+Android users can control each channel independently:
+
+- **Critical** - Permission requests, errors (default: high priority, sound)
+- **Updates** - Task completion, status changes (default: medium priority, silent)
+- **Messages** - Agent replies (default: off)
+
+## Privacy & Security
+
+### Encrypted Content
+
+Notification payloads are encrypted end-to-end:
+
+- **Title** - Generic description ("Permission required")
+- **Body** - Encrypted details (decrypted on device)
+- **Actions** - Approve/Deny buttons send encrypted responses
+
+<Info>
+Push notification servers (APNs/FCM) never see your code or agent messages. They only relay encrypted blobs.
+</Info>
+
+### Sensitive Data Handling
+
+File paths and command names are redacted in notification previews:
+
+**Instead of:**  
+"Claude wants to edit /Users/john/secret-project/api-keys.ts"
+
+**You see:**  
+"Permission required: file edit"
+
+Full details appear only after opening the app and decrypting.
+
+### No Tracking
+
+Happy Coder does not track notification interactions:
+
+- No analytics on which notifications you open
+- No data mining of your usage patterns
+- No third-party notification SDKs
+
+## Troubleshooting
+
+### Not Receiving Notifications
+
+<Steps>
+  <Step title="Check App Permissions">
+    Verify notification permissions are granted:
+    - iOS: Settings > Happy Coder > Notifications
+    - Android: Settings > Apps > Happy Coder > Notifications
+  </Step>
+  
+  <Step title="Verify Daemon Connection">
+    Ensure your daemon is running and connected:
+    ```bash
+    happy daemon status
+    ```
+    
+    Should show "Running" with WebSocket connected.
+  </Step>
+  
+  <Step title="Test Notification Delivery">
+    Send a test notification from the app:
+    - Open Settings in mobile app
+    - Tap "Test Notifications"
+    - Confirm you receive the test alert
+  </Step>
+  
+  <Step title="Check Network Connectivity">
+    Notifications require internet on both computer and phone:
+    - Computer: Daemon must reach backend server
+    - Phone: App must maintain WebSocket connection
+  </Step>
+</Steps>
+
+### Delayed Notifications
+
+Notifications may be delayed if:
+
+- **Phone is offline** - Notifications queue until reconnection
+- **App is force-stopped** - Android aggressively kills background apps
+- **Battery saver active** - iOS/Android limit background activity
+- **Network issues** - WebSocket reconnection delays
+
+<Warning>
+On Android, add Happy Coder to battery optimization exceptions to ensure reliable notifications.
+</Warning>
+
+### Notification Spam
+
+If you're getting too many notifications:
+
+1. **Adjust notification settings** - Disable non-critical event types
+2. **Use priority mode** - Only errors and permissions
+3. **Mute sessions** - Temporarily silence active sessions
+4. **Quiet hours** - Schedule automatic muting
+
+## Best Practices
+
+### For Long-Running Tasks
+
+Enable task completion notifications before starting:
+
+```bash
+# In mobile app settings:
+# Enable "Task Completion" notifications
+
+# Then start your long task:
+happy
+> Run the full test suite and deploy if all pass
+```
+
+You'll get notified when it finishes, even hours later.
+
+### For Unattended Sessions
+
+If you want your agent to work autonomously:
+
+1. Set permission mode to "safe-YOLO" (safe operations auto-approved)
+2. Disable routine notifications (task updates, status changes)
+3. Keep error notifications enabled
+
+You'll only be interrupted for critical issues.
+
+### For Team Workflows
+
+Share notification strategy with your team:
+
+- **On-call rotation** - Who gets urgent notifications?
+- **Shared sessions** - How do multiple team members coordinate?
+- **Escalation policy** - What happens if no one responds?
+
+<Note>
+Multi-user session control is coming in a future release.
+</Note>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Mobile Control" icon="mobile" href="/features/mobile-control">
+    Control your agents from anywhere
+  </Card>
+  <Card title="Device Switching" icon="repeat" href="/features/device-switching">
+    Switch between phone and desktop seamlessly
+  </Card>
+  <Card title="Daemon Management" icon="server" href="/essentials/daemon">
+    Configure daemon for optimal notifications
+  </Card>
+</CardGroup>

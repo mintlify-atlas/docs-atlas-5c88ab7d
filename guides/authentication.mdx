@@ -1,0 +1,488 @@
+---
+title: 'Authentication'
+description: 'QR code authentication flow for connecting mobile devices to Happy CLI'
+icon: 'mobile-signal'
+---
+
+Learn how to authenticate Happy CLI with your mobile device using QR codes and understand the security model.
+
+## Authentication Flow
+
+<Steps>
+  <Step title="Generate authentication on mobile/web">
+    Open the Happy app (mobile or web) and create your account. This generates:
+    
+    - **Master secret key** - Never leaves your device
+    - **Derived key** - Unique per machine
+    - **Authentication token** - For CLI login
+  </Step>
+  
+  <Step title="Login from CLI">
+    On your development machine:
+    
+    ```bash
+    happy auth login
+    ```
+    
+    **Output:**
+    ```
+    ╔═══════════════════════════════════╗
+    ║                                   ║
+    ║      Scan QR code with Happy      ║
+    ║                                   ║
+    ║   █████████████████████████████   ║
+    ║   ██ ▄▄▄▄▄ █▀ █▀▀██ ▄▄▄▄▄ ██   ║
+    ║   ██ █   █ █▀▄ ▀ ▀█ █   █ ██   ║
+    ║   ██ █▄▄▄█ ██▀█ █ █ █▄▄▄█ ██   ║
+    ║   [... QR code ...]              ║
+    ║                                   ║
+    ╚═══════════════════════════════════╝
+    
+    Or visit: https://app.happy.engineering/auth?token=...
+    ```
+  </Step>
+  
+  <Step title="Scan with mobile app">
+    1. Open Happy mobile/web app
+    2. Tap "Scan QR Code" or "Add Machine"
+    3. Point camera at QR code
+    4. App displays machine details
+  </Step>
+  
+  <Step title="Approve connection">
+    Review machine details:
+    
+    ```
+    Connect Machine?
+    
+    Hostname: MacBook-Pro.local
+    Platform: macOS
+    Location: San Francisco, CA
+    
+    [Approve] [Deny]
+    ```
+    
+    Tap **Approve** to complete authentication.
+  </Step>
+  
+  <Step title="CLI confirms success">
+    Terminal shows:
+    
+    ```bash
+    ✓ Authentication successful
+      Machine ID: mach_abc123xyz
+    ```
+    
+    Your machine is now connected!
+  </Step>
+</Steps>
+
+## Authentication Commands
+
+### Login
+
+```bash
+# Standard login
+happy auth login
+
+# Force re-authentication (clears existing credentials)
+happy auth login --force
+```
+
+**Force login process:**
+1. Stops daemon if running
+2. Clears existing credentials
+3. Clears machine ID
+4. Re-authenticates and registers machine
+
+<Warning>
+Using `--force` will disconnect all active sessions on this machine.
+</Warning>
+
+### Logout
+
+```bash
+happy auth logout
+```
+
+**What gets removed:**
+- Authentication credentials (`~/.happy/access.key`)
+- Machine registration
+- All settings (`~/.happy/settings.json`)
+- Daemon state
+
+**Confirmation prompt:**
+```
+This will log you out of Happy
+⚠️  You will need to re-authenticate to use Happy again
+Are you sure you want to log out? (y/N): 
+```
+
+### Check Status
+
+```bash
+happy auth status
+```
+
+**Output:**
+```
+Authentication Status
+
+✓ Authenticated
+  Token: eyJhbGciOiJIUzI1NiIsInR5cCI6...
+
+✓ Machine registered
+  Machine ID: mach_abc123xyz
+  Host: MacBook-Pro.local
+
+  Data directory: /Users/you/.happy
+
+✓ Daemon running
+```
+
+## Security Model
+
+### Encryption Keys
+
+Happy uses a hierarchical key system:
+
+```mermaid
+graph TD
+    A[Master Secret] --> B[Machine Key 1]
+    A --> C[Machine Key 2]
+    A --> D[Machine Key N]
+    B --> E[Session Encryption]
+    C --> F[Session Encryption]
+    D --> G[Session Encryption]
+```
+
+**Key properties:**
+- **Master secret**: Generated on mobile, never transmitted
+- **Machine keys**: Derived from master, unique per machine
+- **Session keys**: Ephemeral, unique per session
+
+### What the Server Knows
+
+<AccordionGroup>
+  <Accordion title="Server CAN see">
+    - Encrypted message envelopes
+    - Metadata (timestamps, message IDs)
+    - Machine online/offline status
+    - Session lifecycle events
+  </Accordion>
+  
+  <Accordion title="Server CANNOT see">
+    - Your actual messages/prompts
+    - AI responses
+    - Code generated
+    - Files accessed
+    - File contents
+    - Environment variables
+    - API keys
+  </Accordion>
+</AccordionGroup>
+
+### Encryption Details
+
+**Algorithm**: TweetNaCl (NaCl cryptography library)
+
+**Message encryption:**
+```typescript
+// Client-side (before sending)
+const encrypted = nacl.secretbox(
+  messageData,
+  nonce,
+  derivedKey
+)
+const base64 = Buffer.from(encrypted).toString('base64')
+
+// Server stores base64, cannot decrypt
+```
+
+**Key storage:**
+```bash
+~/.happy/access.key  # Machine private key
+```
+
+**Permissions:**
+```bash
+-rw-------  # 600 (owner read/write only)
+```
+
+## Machine Registration
+
+### First-Time Setup
+
+When you run `happy` for the first time:
+
+<Steps>
+  <Step title="Generate machine ID">
+    CLI creates unique machine identifier:
+    
+    ```typescript
+    machineId = randomUUID()  // e.g., mach_abc123xyz
+    ```
+    
+    Stored locally in `~/.happy/settings.json`.
+  </Step>
+  
+  <Step title="Register with server">
+    After authentication, machine metadata is sent:
+    
+    ```json
+    {
+      "id": "mach_abc123xyz",
+      "metadata": "<encrypted>",
+      "daemonState": "<encrypted>"
+    }
+    ```
+    
+    **Metadata includes:**
+    - Hostname
+    - Platform (OS)
+    - CLI version
+    - Home directory
+  </Step>
+  
+  <Step title="Machine appears in app">
+    Your mobile app now shows:
+    
+    ```
+    My Machines
+    ├── MacBook Pro (Online)
+    └── Linux Workstation (Offline)
+    ```
+  </Step>
+</Steps>
+
+### Multiple Machines
+
+You can authenticate multiple machines:
+
+```bash
+# On MacBook
+happy auth login
+# Machine ID: mach_aaa
+
+# On Linux workstation
+happy auth login  
+# Machine ID: mach_bbb
+
+# On Windows desktop
+happy auth login
+# Machine ID: mach_ccc
+```
+
+All machines appear in your mobile app, each with independent sessions.
+
+## Authentication State
+
+### Stored Credentials
+
+Authentication creates files in `~/.happy/`:
+
+```
+~/.happy/
+├── access.key           # Machine private key
+├── settings.json        # Machine ID, preferences
+└── daemon.state.json    # Daemon PID, port
+```
+
+### Settings File
+
+```json
+{
+  "machineId": "mach_abc123xyz",
+  "onboardingComplete": true,
+  "profiles": [],
+  "chromeMode": false,
+  "sandboxConfig": null
+}
+```
+
+### Access Key File
+
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "secretKey": "<base64-encoded-key>"
+}
+```
+
+<Warning>
+Never share `access.key`. Anyone with this file can control your machines.
+</Warning>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="QR code not working">
+    **Solutions:**
+    
+    1. Use manual token entry:
+       - Copy token from CLI output
+       - Open app → Settings → Add Machine → Manual
+       - Paste token
+    
+    2. Use web app instead:
+       - Visit URL shown in terminal
+       - Approve in browser
+    
+    3. Check terminal size:
+       - QR code needs ~40 columns
+       - Increase terminal width
+  </Accordion>
+  
+  <Accordion title="Already authenticated error">
+    ```bash
+    ✓ Already authenticated
+      Machine ID: mach_abc123xyz
+      Use 'happy auth login --force' to re-authenticate
+    ```
+    
+    **Meaning**: Machine already has valid credentials.
+    
+    **To re-authenticate:**
+    ```bash
+    happy auth login --force
+    ```
+  </Accordion>
+  
+  <Accordion title="Authentication failed">
+    **Common causes:**
+    
+    1. **Network issues**
+       ```bash
+       # Test connectivity
+       curl https://api.cluster-fluster.com/health
+       ```
+    
+    2. **Firewall blocking**
+       - Allow HTTPS outbound (port 443)
+       - Allow WebSocket connections
+    
+    3. **Server unreachable**
+       - Check https://status.happy.engineering
+       - Wait for service restoration
+    
+    4. **Invalid token**
+       - Token expires after 5 minutes
+       - Generate new QR code
+       - Scan immediately
+  </Accordion>
+  
+  <Accordion title="Machine ID missing">
+    ```bash
+    ⚠️  Credentials exist but machine ID is missing
+      This can happen if --auth flag was used previously
+      Fixing by setting up machine...
+    ```
+    
+    **Fix:**
+    ```bash
+    happy auth login
+    ```
+    
+    This will register the machine without clearing credentials.
+  </Accordion>
+</AccordionGroup>
+
+## Advanced Configuration
+
+### Custom Server URL
+
+For self-hosted deployments:
+
+```bash
+export HAPPY_SERVER_URL=http://localhost:3005
+export HAPPY_WEBAPP_URL=http://localhost:3000
+happy auth login
+```
+
+### Custom Home Directory
+
+```bash
+export HAPPY_HOME_DIR=~/.happy-custom
+happy auth login
+```
+
+Credentials will be stored in the custom directory.
+
+## Security Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Secure access.key" icon="key">
+    ```bash
+    # Verify permissions
+    ls -la ~/.happy/access.key
+    # Should show: -rw-------
+    
+    # Fix if needed
+    chmod 600 ~/.happy/access.key
+    ```
+  </Card>
+  
+  <Card title="Logout on shared machines" icon="door-open">
+    ```bash
+    # Always logout when done
+    happy auth logout
+    ```
+  </Card>
+  
+  <Card title="Use force login for fresh start" icon="rotate">
+    ```bash
+    # Completely reset authentication
+    happy auth login --force
+    ```
+  </Card>
+  
+  <Card title="Monitor active machines" icon="desktop">
+    Check mobile app regularly for unexpected machines.
+  </Card>
+</CardGroup>
+
+## Backup & Recovery
+
+### Backup Credentials
+
+<Warning>
+Your master secret is **only** stored on your mobile device. **Cannot** be recovered from CLI.
+</Warning>
+
+**What you CAN backup:**
+```bash
+# Machine credentials
+cp ~/.happy/access.key ~/backup/
+
+# Machine settings
+cp ~/.happy/settings.json ~/backup/
+```
+
+**What you CANNOT backup from CLI:**
+- Master secret (mobile-only)
+- Backup codes (mobile-only)
+
+### Recovery
+
+**Lost mobile device:**
+1. All machines become inaccessible
+2. No recovery possible without backup codes
+3. Must create new account
+4. Re-authenticate all machines
+
+**Lost desktop credentials:**
+1. Simply re-authenticate: `happy auth login --force`
+2. New machine key derived from master secret
+3. Sessions unaffected
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Mobile App Usage" icon="mobile" href="/guides/mobile-app">
+    Learn to control sessions from mobile
+  </Card>
+  
+  <Card title="CLI Commands" icon="terminal" href="/guides/cli-usage">
+    Master the Happy CLI
+  </Card>
+</CardGroup>

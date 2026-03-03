@@ -1,0 +1,386 @@
+---
+title: Main Commands
+description: Primary Happy CLI commands for running AI coding sessions
+---
+
+# Main Commands
+
+Primary commands for starting AI coding agents with Happy's mobile control capabilities.
+
+## happy
+
+Start a Claude Code session with mobile control and remote session sharing.
+
+```bash
+happy [options]
+```
+
+**Default behavior:**
+1. Starts a Claude Code session in your current directory
+2. Displays a QR code to connect from your mobile device
+3. Allows real-time session sharing between Claude Code and your mobile app
+4. Auto-starts the Happy daemon in the background
+
+### Options
+
+<ParamField path="-h, --help" type="flag">
+  Show help information for Happy and Claude Code options
+</ParamField>
+
+<ParamField path="-v, --version" type="flag">
+  Display Happy CLI version and Claude Code version
+</ParamField>
+
+<ParamField path="--yolo" type="flag">
+  Shortcut for `--dangerously-skip-permissions`. Bypasses all permission prompts. Use with caution.
+</ParamField>
+
+<ParamField path="--chrome" type="flag">
+  Enable Chrome browser access for this session. Allows Claude to interact with web pages.
+</ParamField>
+
+<ParamField path="--no-chrome" type="flag">
+  Disable Chrome even if enabled by default in settings. Overrides `chromeMode` setting.
+</ParamField>
+
+<ParamField path="--no-sandbox" type="flag">
+  Disable Happy sandbox for this session only. Does not affect global sandbox configuration.
+</ParamField>
+
+<ParamField path="--js-runtime" type="string">
+  JavaScript runtime to use for spawning Claude Code. Must be `node` or `bun`.
+  
+  Default: `node`
+</ParamField>
+
+<ParamField path="--claude-env" type="string">
+  Set environment variable for Claude Code in `KEY=VALUE` format. Can be used multiple times.
+  
+  Example: `--claude-env ANTHROPIC_BASE_URL=http://127.0.0.1:3456`
+</ParamField>
+
+<ParamField path="--happy-starting-mode" type="string">
+  Internal option for daemon communication. Values: `local`, `remote`
+  
+  Not for direct user use.
+</ParamField>
+
+<ParamField path="--started-by" type="string">
+  Internal tracking option. Values: `daemon`, `terminal`
+  
+  Not for direct user use.
+</ParamField>
+
+### Claude Code Options
+
+Happy supports **ALL Claude Code CLI options**. Any unrecognized flags are passed through to Claude.
+
+Common Claude options:
+- `--resume [session-id]` - Resume a previous session
+- `--model <model>` - Specify Claude model (e.g., `claude-4.5-sonnet`)
+- `--dangerously-skip-permissions` - Skip all permission prompts
+- `--print` - Print output without interactive mode
+- `--output-format <format>` - Set output format (`text`, `json`, `stream-json`)
+
+Run `happy --help` to see all available Claude options.
+
+### Environment Variables
+
+The following environment variables affect the `happy` command:
+
+<ParamField path="HAPPY_SERVER_URL" type="string">
+  Custom Happy server URL
+  
+  Default: `https://api.cluster-fluster.com`
+</ParamField>
+
+<ParamField path="HAPPY_WEBAPP_URL" type="string">
+  Custom Happy web app URL
+  
+  Default: `https://app.happy.engineering`
+</ParamField>
+
+<ParamField path="HAPPY_HOME_DIR" type="string">
+  Custom directory for Happy data (credentials, settings, logs)
+  
+  Default: `~/.happy`
+  
+  Supports `~` expansion.
+</ParamField>
+
+<ParamField path="HAPPY_DISABLE_CAFFEINATE" type="boolean">
+  Disable macOS sleep prevention during sessions
+  
+  Values: `true`, `1`, `yes`
+  
+  Default: not set (sleep prevention enabled)
+</ParamField>
+
+<ParamField path="HAPPY_EXPERIMENTAL" type="boolean">
+  Enable experimental features
+  
+  Values: `true`, `1`, `yes`
+  
+  Default: not set
+</ParamField>
+
+### Examples
+
+```bash
+# Start a basic session
+happy
+
+# Start with permission bypass
+happy --yolo
+
+# Start with Chrome access
+happy --chrome
+
+# Resume a previous Claude session
+happy --resume
+happy --resume <session-id>
+
+# Use custom API endpoint (e.g., claude-code-router)
+happy --claude-env ANTHROPIC_BASE_URL=http://127.0.0.1:3456
+
+# Use bun instead of node
+happy --js-runtime bun
+
+# Disable sandbox for this session
+happy --no-sandbox
+
+# Combine multiple options
+happy --yolo --chrome --no-sandbox
+```
+
+---
+
+## happy codex
+
+Start a Codex mode session (OpenAI-based coding agent).
+
+```bash
+happy codex [options]
+```
+
+**Behavior:**
+- Requires OpenAI API key configured via `happy connect codex`
+- Auto-starts the Happy daemon
+- Supports mobile control and remote session sharing
+
+### Options
+
+<ParamField path="--started-by" type="string">
+  Internal tracking option. Values: `daemon`, `terminal`
+  
+  Not for direct user use.
+</ParamField>
+
+<ParamField path="--no-sandbox" type="flag">
+  Disable Happy sandbox for this session only.
+</ParamField>
+
+### Examples
+
+```bash
+# Start Codex session
+happy codex
+
+# Start without sandbox
+happy codex --no-sandbox
+```
+
+---
+
+## happy gemini
+
+Start a Gemini CLI session with remote control capabilities.
+
+```bash
+happy gemini [subcommand] [options]
+```
+
+**First-time setup:**
+```bash
+# Authenticate with Google
+happy connect gemini
+```
+
+### Subcommands
+
+#### Start Session (default)
+
+```bash
+happy gemini
+```
+
+Starts a Gemini coding session with mobile control.
+
+#### Model Management
+
+```bash
+# Set default model
+happy gemini model set <model>
+
+# Show current model
+happy gemini model get
+```
+
+**Available models:**
+- `gemini-2.5-pro`
+- `gemini-2.5-flash`
+- `gemini-2.5-flash-lite`
+
+Model configuration is saved to `~/.gemini/config.json`.
+
+#### Google Cloud Project Management
+
+Required for Google Workspace accounts.
+
+```bash
+# Set Google Cloud Project ID
+happy gemini project set <project-id>
+
+# Show current project ID
+happy gemini project get
+
+# Show project help
+happy gemini project
+```
+
+For personal Gmail accounts, project configuration is not required.
+
+### Environment Variables
+
+<ParamField path="GEMINI_MODEL" type="string">
+  Override default Gemini model
+  
+  Values: `gemini-2.5-pro`, `gemini-2.5-flash`, `gemini-2.5-flash-lite`
+  
+  Example: `GEMINI_MODEL=gemini-2.5-flash happy gemini`
+</ParamField>
+
+<ParamField path="GOOGLE_CLOUD_PROJECT" type="string">
+  Google Cloud Project ID for Workspace accounts
+  
+  Alternative to `happy gemini project set`
+  
+  Example: `GOOGLE_CLOUD_PROJECT=my-project-id happy gemini`
+</ParamField>
+
+### Examples
+
+```bash
+# First-time authentication
+happy connect gemini
+
+# Start Gemini session
+happy gemini
+
+# Set model to Flash
+happy gemini model set gemini-2.5-flash
+
+# Check current model
+happy gemini model get
+
+# Configure Google Cloud Project (Workspace accounts)
+happy gemini project set my-project-id
+
+# Start with custom model via environment
+GEMINI_MODEL=gemini-2.5-flash-lite happy gemini
+```
+
+### Google Workspace Setup
+
+Google Workspace (organization) accounts require a Google Cloud Project:
+
+1. Create a project in [Google Cloud Console](https://console.cloud.google.com/)
+2. Enable the Gemini API for your project
+3. Set the project ID:
+   ```bash
+   happy gemini project set your-project-id
+   ```
+
+**Guide:** [https://goo.gle/gemini-cli-auth-docs#workspace-gca](https://goo.gle/gemini-cli-auth-docs#workspace-gca)
+
+---
+
+## happy acp
+
+Start a generic ACP-compatible (Agent Communication Protocol) agent.
+
+```bash
+happy acp <agent> [options]
+happy acp -- <custom-command> [args]
+```
+
+**Purpose:**
+- Run built-in ACP agents (gemini, opencode)
+- Run custom ACP-compatible commands
+- Provides standardized agent communication layer
+
+### Built-in Agents
+
+```bash
+# Run built-in Gemini ACP agent
+happy acp gemini
+
+# Run built-in OpenCode ACP agent
+happy acp opencode
+
+# Enable verbose logging (raw backend events)
+happy acp opencode --verbose
+```
+
+### Custom Commands
+
+Run any ACP-compatible command directly using `--`:
+
+```bash
+# Run custom agent
+happy acp -- custom-agent --flag
+
+# Run with full path
+happy acp -- /path/to/my-agent --config config.json
+```
+
+### Options
+
+<ParamField path="--verbose" type="flag">
+  Include raw backend/envelope logs. Useful for debugging ACP communication.
+</ParamField>
+
+<ParamField path="--started-by" type="string">
+  Internal tracking option. Values: `daemon`, `terminal`
+  
+  Not for direct user use.
+</ParamField>
+
+<ParamField path="--" type="delimiter">
+  Delimiter to separate Happy options from custom command. Everything after `--` is passed to the agent.
+</ParamField>
+
+### Examples
+
+```bash
+# Start Gemini via ACP
+happy acp gemini
+
+# Start OpenCode with verbose logging
+happy acp opencode --verbose
+
+# Run custom ACP agent
+happy acp -- my-custom-agent
+
+# Run custom agent with arguments
+happy acp -- /usr/local/bin/my-agent --model gpt-4 --debug
+```
+
+---
+
+## Related Commands
+
+- [Authentication Commands](/cli/auth-commands) - Manage Happy authentication
+- [Connect Commands](/cli/connect-commands) - Configure AI vendor API keys
+- [Daemon Commands](/cli/daemon-commands) - Control background service
+- [Utility Commands](/cli/utility-commands) - Diagnostics and notifications

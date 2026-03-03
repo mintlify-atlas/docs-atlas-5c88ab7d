@@ -1,0 +1,476 @@
+---
+title: CLI Architecture
+description: Happy CLI components, daemon lifecycle, and client architecture
+---
+
+The Happy CLI is both an interactive tool and a background session manager that keeps machine state synchronized with the server.
+
+## System Overview
+
+```mermaid
+graph TB
+    subgraph "Happy CLI"
+        Entry[src/index.ts<br/>CLI Router]
+        API[API Client<br/>HTTP + Socket.IO]
+        Daemon[Daemon Process<br/>Background]
+        Agents[Agent Runners<br/>Claude/Codex/Gemini]
+        Persist[Persistence<br/>Local State]
+    end
+
+    subgraph "~/.happy"
+        Settings[settings.json]
+        AccessKey[access.key]
+        DaemonState[daemon.state.json]
+        Logs[logs/]
+    end
+
+    subgraph Server
+        HTTP[HTTP API]
+        Socket[Socket.IO]
+    end
+
+    Entry --> API
+    Entry --> Daemon
+    Entry --> Agents
+    Entry --> Persist
+
+    Persist --> Settings & AccessKey & DaemonState & Logs
+
+    API --> HTTP & Socket
+    Daemon --> API
+    Agents --> API
+```
+
+## High-Level Layout
+
+- **Entry point**: `src/index.ts` parses subcommands and routes execution
+- **API client**: `src/api` handles HTTP + Socket.IO, encryption, and RPC
+- **Daemon**: `src/daemon` runs in background, spawns sessions, maintains machine state
+- **Persistence**: `src/persistence.ts` + `src/configuration.ts` manage local state in `~/.happy`
+- **Agents**: `src/claude`, `src/codex`, `src/gemini` provide provider-specific runners
+
+## CLI Entry Flow
+
+```mermaid
+flowchart TD
+    Start([happy ...]) --> Parse[Parse subcommand]
+
+    Parse --> Doctor{doctor?}
+    Parse --> Auth{auth?}
+    Parse --> Connect{connect?}
+    Parse --> Agent{codex/gemini?}
+    Parse --> Default{default}
+
+    Doctor --> RunDoctor[Run diagnostics]
+    Auth --> RunAuth[Auth flow]
+    Connect --> RunConnect[Connect machine]
+
+    Agent --> Setup[authAndSetupMachineIfNeeded]
+    Default --> Setup
+
+    Setup --> Context{Background?}
+    Context --> |Yes| StartDaemon[Start daemon]
+    Context --> |No| RunAgent[Run agent directly]
+
+    StartDaemon --> SpawnSession[Spawn session]
+```
+
+`src/index.ts` is the CLI router:
+- Parses subcommands (`doctor`, `auth`, `connect`, `codex`, `gemini`, default run flows)
+- Ensures auth and machine setup when needed (`authAndSetupMachineIfNeeded`)
+- Starts daemon or runs agent directly based on subcommand/context
+
+## Local State and Configuration
+
+```mermaid
+graph LR
+    subgraph "~/.happy"
+        direction TB
+        settings["settings.json<br/><i>profile, onboarding</i>"]
+        access["access.key<br/><i>encryption keys</i>"]
+        daemon["daemon.state.json<br/><i>PID, port, version</i>"]
+        logs["logs/<br/><i>CLI/daemon logs</i>"]
+    end
+
+    subgraph "Environment Overrides"
+        direction TB
+        E1[HAPPY_HOME_DIR]
+        E2[HAPPY_SERVER_URL]
+        E3[HAPPY_WEBAPP_URL]
+        E4[HAPPY_VARIANT]
+        E5[HAPPY_EXPERIMENTAL]
+        E6[HAPPY_DISABLE_CAFFEINATE]
+    end
+
+    E1 -.-> settings & access & daemon & logs
+```
+
+Local state lives under `~/.happy` (or `HAPPY_HOME_DIR`):
+- `settings.json`: Onboarding and profile settings (validated/migrated)
+- `access.key`: Local key material for encryption/auth
+- `daemon.state.json`: Daemon PID + control port + version
+- `logs/`: CLI/daemon logs
+
+Configuration in `src/configuration.ts`:
+- `HAPPY_SERVER_URL` and `HAPPY_WEBAPP_URL` override defaults
+- `HAPPY_VARIANT`, `HAPPY_EXPERIMENTAL`, `HAPPY_DISABLE_CAFFEINATE` control behavior
+
+## API Client Architecture
+
+```mermaid
+graph TB
+    subgraph "API Clients"
+        Base[ApiClient]
+        Session[ApiSessionClient]
+        Machine[ApiMachineClient]
+        Encrypt[encryption.ts]
+    end
+
+    subgraph "Server"
+        HTTP[HTTP API]
+        Socket[Socket.IO]
+    end
+
+    Base --> |POST /v1/sessions| HTTP
+    Base --> |POST /v1/machines| HTTP
+
+    Session --> |session-scoped| Socket
+    Machine --> |machine-scoped| Socket
+
+    Encrypt --> Base & Session & Machine
+```
+
+### HTTP Client
+
+`ApiClient` (`src/api/api.ts`) handles:
+- Session creation (`POST /v1/sessions`) with encrypted metadata/state
+- Machine registration (`POST /v1/machines`) with encrypted metadata/daemon state
+- Other CRUD actions through `ApiSessionClient` and `ApiMachineClient`
+
+### WebSocket Clients
+
+```mermaid
+graph LR
+    subgraph "ApiSessionClient"
+        S_In[Receive: update]
+        S_Out[Emit: message, update-metadata,<br/>update-state, session-alive, usage-report]
+    end
+
+    subgraph "ApiMachineClient"
+        M_In[Receive: machine updates]
+        M_Out[Emit: machine-alive,<br/>update metadata/state]
+    end
+
+    Server((Socket.IO)) --> S_In & M_In
+    S_Out & M_Out --> Server
+```
+
+**ApiSessionClient** (`src/api/apiSession.ts`) - session-scoped:
+- Receives `update` events and decrypts message content
+- Emits `message`, `update-metadata`, `update-state`, `session-alive`, `usage-report`
+
+**ApiMachineClient** (`src/api/apiMachine.ts`) - machine-scoped:
+- Sends `machine-alive` heartbeats
+- Updates machine metadata/daemon state with optimistic concurrency
+- Receives machine updates and merges locally
+
+### TypeScript Types
+
+```typescript
+// packages/happy-cli/src/api/types.ts
+
+export interface ServerToClientEvents {
+  update: (data: Update) => void
+  'rpc-request': (data: { method: string, params: string }, 
+                  callback: (response: string) => void) => void
+  ephemeral: (data: { type: 'activity', id: string, 
+                      active: boolean, activeAt: number, 
+                      thinking: boolean }) => void
+}
+
+export interface ClientToServerEvents {
+  message: (data: { sid: string, message: any }) => void
+  'session-alive': (data: { sid: string, time: number, 
+                            thinking: boolean }) => void
+  'update-metadata': (data: { sid: string, expectedVersion: number, 
+                              metadata: string }, 
+                      cb: (answer: { result: 'success' | 'version-mismatch',
+                                    version: number, 
+                                    metadata: string }) => void) => void
+  'machine-alive': (data: { machineId: string, time: number }) => void
+  'rpc-call': (data: { method: string, params: string }, 
+               callback: (response: { ok: boolean, result?: string, 
+                                     error?: string }) => void) => void
+}
+
+export type Session = {
+  id: string
+  seq: number
+  encryptionKey: Uint8Array
+  encryptionVariant: 'legacy' | 'dataKey'
+  metadata: Metadata
+  metadataVersion: number
+  agentState: AgentState | null
+  agentStateVersion: number
+}
+
+export type Machine = {
+  id: string
+  encryptionKey: Uint8Array
+  encryptionVariant: 'legacy' | 'dataKey'
+  metadata: MachineMetadata
+  metadataVersion: number
+  daemonState: DaemonState | null
+  daemonStateVersion: number
+}
+```
+
+## Daemon Architecture
+
+```mermaid
+graph TB
+    subgraph "Daemon Process"
+        Control[Control Server<br/>127.0.0.1:port]
+        Sessions[Session Map]
+        MachineClient[ApiMachineClient]
+    end
+
+    subgraph "Child Processes"
+        S1[Session 1]
+        S2[Session 2]
+        S3[Session N]
+    end
+
+    CLI[CLI] --> |IPC| Control
+    Control --> Sessions
+    Sessions --> S1 & S2 & S3
+
+    MachineClient --> |heartbeat| Server[(Server)]
+    MachineClient --> |state sync| Server
+```
+
+The daemon is a long-lived process responsible for:
+- Running sessions in the background
+- Maintaining machine presence with server
+- Providing local IPC control interface
+
+### Daemon Lifecycle
+
+```mermaid
+flowchart TD
+    Start([startDaemon]) --> Validate[Validate version]
+    Validate --> Lock[Acquire lock file]
+    Lock --> Auth[Authenticate]
+    Auth --> Register[Register machine with server]
+    Register --> Control[Start control server]
+    Control --> Track[Track child sessions]
+    Track --> Sync[Sync daemon state to server]
+    Sync --> Running([Running])
+
+    Running --> |SIGTERM| Shutdown[Cleanup & exit]
+```
+
+1. `startDaemon()` validates running version and acquires lock file
+2. Authenticates and registers machine with server
+3. Starts local **control server** for IPC
+4. Keeps map of tracked child sessions
+5. Updates daemon state on server periodically
+
+### Control Server (Local IPC)
+
+```mermaid
+sequenceDiagram
+    participant CLI
+    participant State as daemon.state.json
+    participant Control as Control Server
+    participant Daemon
+
+    CLI->>State: Read port
+    State-->>CLI: port: 12345
+
+    CLI->>Control: GET /list
+    Control-->>CLI: [sessions...]
+
+    CLI->>Control: POST /spawn-session
+    Control->>Daemon: Spawn child process
+    Daemon-->>Control: Session started
+    Control-->>CLI: OK
+
+    CLI->>Control: POST /stop
+    Control->>Daemon: Shutdown
+```
+
+`startDaemonControlServer()` (`src/daemon/controlServer.ts`) runs HTTP server on `127.0.0.1` exposing:
+- `/list` - List active sessions
+- `/stop-session` - Stop specific session
+- `/spawn-session` - Spawn new session
+- `/stop` - Shutdown daemon
+- `/session-started` - Session self-report
+
+CLI communicates via `controlClient.ts` using port from `daemon.state.json`.
+
+### Session Spawning
+
+```mermaid
+flowchart LR
+    subgraph "Session Sources"
+        CLI[CLI<br/><i>foreground</i>]
+        Daemon[Daemon<br/><i>background</i>]
+        Remote[Mobile/Web<br/><i>via RPC</i>]
+    end
+
+    subgraph "Session Process"
+        Session[Agent Session]
+        Handlers[RPC Handlers]
+    end
+
+    CLI --> Session
+    Daemon --> Session
+    Remote --> |spawn-session| Daemon --> Session
+
+    Session --> Handlers
+
+    subgraph "RPC Surface"
+        Handlers --> Bash[bash]
+        Handlers --> Files[file read/write]
+        Handlers --> Search[ripgrep]
+        Handlers --> Diff[difftastic]
+    end
+```
+
+Sessions can be started by:
+- CLI directly (foreground)
+- Daemon (background)
+- Remote requests over RPC (from mobile/web via machine connection)
+
+Daemon session spawning uses `registerCommonHandlers` to expose controlled RPC surface.
+
+### Machine State
+
+```mermaid
+graph TB
+    subgraph "Machine Metadata (static)"
+        M1[host]
+        M2[platform]
+        M3[CLI version]
+        M4[paths]
+    end
+
+    subgraph "Daemon State (dynamic)"
+        D1[pid]
+        D2[httpPort]
+        D3[startedAt]
+        D4[shutdown info]
+    end
+
+    subgraph "Sync Targets"
+        Server[(Server)]
+        Local[daemon.state.json]
+    end
+
+    ApiMachine[ApiMachineClient]
+
+    M1 & M2 & M3 & M4 --> ApiMachine
+    D1 & D2 & D3 & D4 --> ApiMachine
+    D1 & D2 & D3 & D4 --> Local
+
+    ApiMachine --> Server
+```
+
+**Machine metadata** (static):
+```typescript
+export type MachineMetadata = {
+  host: string
+  platform: string
+  happyCliVersion: string
+  homeDir: string
+  happyHomeDir: string
+  happyLibDir: string
+}
+```
+
+**Daemon state** (dynamic):
+```typescript
+export type DaemonState = {
+  status: 'running' | 'shutting-down'
+  pid?: number
+  httpPort?: number
+  startedAt?: number
+  shutdownRequestedAt?: number
+  shutdownSource?: 'mobile-app' | 'cli' | 'os-signal' | 'unknown'
+}
+```
+
+Daemon updates these via `ApiMachineClient` and mirrors local state in `daemon.state.json`.
+
+## RPC and Tool Bridge
+
+```mermaid
+sequenceDiagram
+    participant Mobile
+    participant Server
+    participant Daemon
+    participant Session
+
+    Mobile->>Server: RPC: spawn-session
+    Server->>Daemon: Forward via Socket.IO
+    Daemon->>Session: Spawn process
+    Session-->>Daemon: Running
+
+    Mobile->>Server: RPC: bash "ls -la"
+    Server->>Session: Forward via Socket.IO
+    Session->>Session: Execute command
+    Session-->>Server: Result
+    Server-->>Mobile: Result
+
+    Note over Mobile,Session: All RPC flows through Socket.IO<br/>No direct REST exposure
+```
+
+RPC enables remote command execution:
+- Sessions register RPC handlers (`bash`, file read/write, `ripgrep`, `difftastic`)
+- Daemon registers `spawn-session` handler
+- Server forwards RPC calls over Socket.IO with acknowledgment callbacks
+
+This allows server/mobile clients to drive local actions without exposing broad REST surface.
+
+## Implementation References
+
+<CodeGroup>
+```typescript packages/happy-cli/src/index.ts
+// CLI entry point
+```
+
+```typescript packages/happy-cli/src/daemon/run.ts
+// Daemon startup and lifecycle
+```
+
+```typescript packages/happy-cli/src/daemon/controlServer.ts
+// Local IPC control server
+```
+
+```typescript packages/happy-cli/src/api/api.ts
+// Main HTTP API client
+```
+
+```typescript packages/happy-cli/src/api/apiSession.ts
+// Session-scoped WebSocket client
+```
+
+```typescript packages/happy-cli/src/api/apiMachine.ts
+// Machine-scoped WebSocket client
+```
+</CodeGroup>
+
+## Related Documentation
+
+<CardGroup cols={2}>
+  <Card title="Backend Architecture" icon="server" href="/architecture/backend">
+    Server-side components and event routing
+  </Card>
+  <Card title="Encryption" icon="lock" href="/architecture/encryption">
+    Client-side encryption implementation
+  </Card>
+  <Card title="Protocol" icon="network-wired" href="/architecture/protocol">
+    WebSocket and HTTP protocol details
+  </Card>
+</CardGroup>

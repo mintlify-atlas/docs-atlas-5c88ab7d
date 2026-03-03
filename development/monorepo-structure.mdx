@@ -1,0 +1,319 @@
+---
+title: Monorepo Structure
+description: Understanding the Happy Coder monorepo organization and workspace architecture
+---
+
+## Overview
+
+Happy Coder uses a **Yarn workspaces** monorepo with 5 packages organized for code sharing and independent deployment.
+
+## Workspace Configuration
+
+The root `package.json` defines the workspace structure:
+
+```json
+{
+  "name": "monorepo",
+  "private": true,
+  "workspaces": {
+    "packages": [
+      "packages/happy-app",
+      "packages/happy-agent",
+      "packages/happy-cli",
+      "packages/happy-server",
+      "packages/happy-wire"
+    ],
+    "nohoist": [
+      "**/zod",
+      "**/react",
+      "**/react-dom",
+      "**/react-native",
+      "**/react-native/**"
+    ]
+  },
+  "packageManager": "yarn@1.22.22"
+}
+```
+
+<Note>
+  The `nohoist` configuration prevents specific dependencies from being hoisted to the root, which is crucial for React Native and other packages that require local dependencies.
+</Note>
+
+## Directory Structure
+
+```
+happy/
+├── packages/
+│   ├── happy-app/          # React Native mobile & web app
+│   ├── happy-agent/        # Remote agent control CLI
+│   ├── happy-cli/          # Main CLI wrapper for Claude Code
+│   ├── happy-server/       # Backend server with Fastify
+│   └── happy-wire/         # Shared types and schemas
+├── scripts/
+│   ├── release.cjs         # Multi-package release script
+│   └── postinstall.cjs     # Post-install hooks
+├── patches/                # Package patches
+├── docs/                   # Documentation
+├── package.json            # Root workspace config
+└── yarn.lock               # Lockfile
+```
+
+## Package Organization
+
+### Shared Packages
+
+**happy-wire** - Foundation package containing:
+- Zod schemas for type-safe API communication
+- Shared TypeScript types
+- Wire protocol definitions
+- No external service dependencies
+
+### Application Packages
+
+**happy-cli** - Command-line interface:
+- Wraps Claude Code and Codex
+- Handles authentication and encryption
+- Manages sessions and remote control
+- Published to npm as `happy-coder`
+
+**happy-app** - Multi-platform client:
+- React Native for iOS and Android
+- Web support via Expo
+- Tauri for macOS desktop
+- QR code authentication
+- Real-time sync with end-to-end encryption
+
+**happy-server** - Backend services:
+- Fastify web framework
+- PostgreSQL with Prisma ORM
+- Redis for pub/sub and caching
+- Socket.io for real-time communication
+- Not published (deployed)
+
+**happy-agent** - Remote control CLI:
+- Create and manage sessions remotely
+- Monitor session state
+- Send commands to agents
+- Published to npm as `@slopus/agent`
+
+## Workspace Scripts
+
+The root `package.json` provides convenience scripts:
+
+```bash
+# Run CLI from source
+yarn cli
+
+# Start web app
+yarn web
+
+# Release packages
+yarn release
+```
+
+These scripts use `yarn workspace` commands:
+
+```json
+{
+  "scripts": {
+    "cli": "yarn workspace happy-coder cli",
+    "web": "yarn workspace happy-app web",
+    "release": "node ./scripts/release.cjs"
+  }
+}
+```
+
+## Dependency Management
+
+### Installation
+
+Always install from the **repository root**:
+
+```bash
+# Install all workspace dependencies
+yarn install
+
+# Add dependency to specific package
+yarn workspace happy-coder add axios
+yarn workspace happy-app add expo-camera
+yarn workspace happy-server add fastify
+```
+
+### Hoisting Behavior
+
+Yarn hoists common dependencies to the root `node_modules`, but specific packages are kept local:
+
+```
+node_modules/              # Shared dependencies
+├── axios
+├── chalk
+└── typescript
+
+packages/
+├── happy-app/
+│   └── node_modules/      # Local react-native, zod
+├── happy-cli/
+│   └── node_modules/      # Local zod
+└── happy-server/
+    └── node_modules/      # Local zod
+```
+
+<Warning>
+  Never manually edit the root `yarn.lock`. Always use `yarn install` or `yarn workspace` commands.
+</Warning>
+
+## Cross-Package Dependencies
+
+### Workspace Protocol
+
+Packages reference each other using workspace protocol:
+
+```json
+// packages/happy-cli/package.json
+{
+  "dependencies": {
+    "@slopus/happy-wire": "^0.1.0"
+  }
+}
+```
+
+### Build Dependencies
+
+Some packages must be built before others can use them:
+
+1. **happy-wire** → Build first (no dependencies)
+2. **happy-cli** → Depends on happy-wire
+3. **happy-app** → Depends on happy-wire
+4. **happy-server** → Depends on happy-wire
+5. **happy-agent** → Depends on happy-wire
+
+```bash
+# Build in order
+cd packages/happy-wire && yarn build
+cd ../happy-cli && yarn build
+```
+
+## TypeScript Configuration
+
+Each package has its own `tsconfig.json`:
+
+```json
+// packages/happy-cli/tsconfig.json
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    },
+    "strict": true
+  }
+}
+```
+
+### Path Aliases
+
+- **happy-cli**: `@/` → `src/`
+- **happy-app**: `@/*` → `./sources/*`
+- **happy-server**: `@/` → `sources/`
+
+## Release Management
+
+### Multi-Package Releases
+
+The repository uses a custom release script:
+
+```bash
+# Interactive selection
+yarn release
+
+# Release specific package
+yarn release happy-cli
+yarn release happy-app
+yarn release happy-agent
+yarn release happy-wire
+
+# Pass args to release-it
+yarn release happy-cli -- --dry-run
+yarn release happy-cli -- --no-git.requireCleanWorkingDir
+```
+
+### Release Requirements
+
+Packages with a `release` script can be released:
+
+- **happy-cli** → npm as `happy-coder`
+- **happy-app** → App stores via EAS
+- **happy-agent** → npm as `@slopus/agent`
+- **happy-wire** → npm as `@slopus/happy-wire`
+- **happy-server** → Not published (deployed)
+
+## Working with Patches
+
+The repository uses `patch-package` for npm package modifications:
+
+```bash
+# Create patch
+cd packages/happy-app
+yarn patch-package some-package
+
+# Patches stored in
+packages/happy-app/patches/some-package+1.2.3.patch
+```
+
+Patches are automatically applied on `yarn install`.
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Always use workspace commands">
+    ```bash
+    # ✅ Good
+    yarn workspace happy-coder add axios
+    
+    # ❌ Bad
+    cd packages/happy-cli && yarn add axios
+    ```
+  </Accordion>
+
+  <Accordion title="Build shared packages first">
+    When making changes to `happy-wire`, rebuild it and dependent packages:
+    
+    ```bash
+    cd packages/happy-wire
+    yarn build
+    
+    # Then rebuild dependents
+    cd ../happy-cli
+    yarn build
+    ```
+  </Accordion>
+
+  <Accordion title="Use consistent package manager">
+    Only use **Yarn 1.22.22**. The `packageManager` field enforces this:
+    
+    ```json
+    {
+      "packageManager": "yarn@1.22.22"
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="Run typecheck before committing">
+    ```bash
+    cd packages/happy-cli
+    yarn typecheck
+    
+    cd ../happy-app
+    yarn typecheck
+    
+    cd ../happy-server
+    yarn build  # Runs tsc --noEmit
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+- Learn about [individual packages](/development/packages)
+- Read the [contribution workflow](/development/contributing)
+- Set up your [development environment](/development/setup)

@@ -1,0 +1,417 @@
+---
+title: 'Artifacts'
+description: 'Artifact storage API with versioned updates'
+---
+
+## Overview
+
+Artifacts are encrypted data blobs with versioned header and body fields. They support optimistic concurrency control for safe concurrent updates.
+
+**Authentication Required**: All endpoints require Bearer token.
+
+## Artifact Object
+
+<ResponseField name="id" type="string">
+  UUID identifier (client-generated)
+</ResponseField>
+
+<ResponseField name="header" type="string">
+  Base64-encoded encrypted header data
+</ResponseField>
+
+<ResponseField name="headerVersion" type="number">
+  Header version number for concurrency control
+</ResponseField>
+
+<ResponseField name="body" type="string">
+  Base64-encoded encrypted body data (only in single-artifact GET)
+</ResponseField>
+
+<ResponseField name="bodyVersion" type="number">
+  Body version number for concurrency control
+</ResponseField>
+
+<ResponseField name="dataEncryptionKey" type="string">
+  Base64-encoded wrapped data encryption key
+</ResponseField>
+
+<ResponseField name="seq" type="number">
+  Artifact sequence number (increments on updates)
+</ResponseField>
+
+<ResponseField name="createdAt" type="number">
+  Creation timestamp (epoch milliseconds)
+</ResponseField>
+
+<ResponseField name="updatedAt" type="number">
+  Last update timestamp (epoch milliseconds)
+</ResponseField>
+
+## List Artifacts
+
+### GET /v1/artifacts
+
+List all artifacts for authenticated user (headers only, no body).
+
+#### Example Request
+
+```bash
+curl https://api.happy-servers.com/v1/artifacts \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+#### Example Response
+
+```json
+[
+  {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "header": "dmVyc2lvbm5vbmNlY2lwaGVydGV4dGF1dGhUYWc=",
+    "headerVersion": 2,
+    "dataEncryptionKey": "d3JhcHBlZEtleUJ5dGVz",
+    "seq": 5,
+    "createdAt": 1704067200000,
+    "updatedAt": 1704070800000
+  }
+]
+```
+
+<Note>
+Body is not included in list response to reduce payload size. Use GET by ID to retrieve full artifact.
+</Note>
+
+## Get Single Artifact
+
+### GET /v1/artifacts/:id
+
+Retrieve artifact with full body.
+
+<ParamField path="id" type="string" required>
+  Artifact UUID
+</ParamField>
+
+#### Example Request
+
+```bash
+curl https://api.happy-servers.com/v1/artifacts/550e8400-e29b-41d4-a716-446655440000 \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+#### Example Response
+
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "header": "dmVyc2lvbm5vbmNlY2lwaGVydGV4dGF1dGhUYWc=",
+  "headerVersion": 2,
+  "body": "dmVyc2lvbm5vbmNlbGFyZ2VyQ2lwaGVydGV4dERhdGFhdXRoVGFn",
+  "bodyVersion": 3,
+  "dataEncryptionKey": "d3JhcHBlZEtleUJ5dGVz",
+  "seq": 5,
+  "createdAt": 1704067200000,
+  "updatedAt": 1704070800000
+}
+```
+
+#### Error Responses
+
+**404 Not Found**
+```json
+{
+  "error": "Artifact not found"
+}
+```
+
+## Create Artifact
+
+### POST /v1/artifacts
+
+Create new artifact. Idempotent - returns existing artifact if ID already exists for the user.
+
+<ParamField body="id" type="string" required>
+  UUID for the artifact (client-generated)
+</ParamField>
+
+<ParamField body="header" type="string" required>
+  Base64-encoded encrypted header
+</ParamField>
+
+<ParamField body="body" type="string" required>
+  Base64-encoded encrypted body
+</ParamField>
+
+<ParamField body="dataEncryptionKey" type="string" required>
+  Base64-encoded wrapped encryption key
+</ParamField>
+
+#### Example Request
+
+```bash
+curl -X POST https://api.happy-servers.com/v1/artifacts \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "header": "dmVyc2lvbm5vbmNlY2lwaGVydGV4dGF1dGhUYWc=",
+    "body": "dmVyc2lvbm5vbmNlbGFyZ2VyQ2lwaGVydGV4dERhdGFhdXRoVGFn",
+    "dataEncryptionKey": "d3JhcHBlZEtleUJ5dGVz"
+  }'
+```
+
+#### Example Response
+
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "header": "dmVyc2lvbm5vbmNlY2lwaGVydGV4dGF1dGhUYWc=",
+  "headerVersion": 1,
+  "body": "dmVyc2lvbm5vbmNlbGFyZ2VyQ2lwaGVydGV4dERhdGFhdXRoVGFn",
+  "bodyVersion": 1,
+  "dataEncryptionKey": "d3JhcHBlZEtleUJ5dGVz",
+  "seq": 0,
+  "createdAt": 1704067200000,
+  "updatedAt": 1704067200000
+}
+```
+
+#### Error Responses
+
+**409 Conflict** - ID already exists for another user
+```json
+{
+  "error": "Artifact with this ID already exists for another account"
+}
+```
+
+## Update Artifact
+
+### POST /v1/artifacts/:id
+
+Update artifact header and/or body with version control. Both fields are independently versioned.
+
+<ParamField path="id" type="string" required>
+  Artifact UUID
+</ParamField>
+
+<ParamField body="header" type="string">
+  Base64-encoded encrypted header (optional)
+</ParamField>
+
+<ParamField body="expectedHeaderVersion" type="number">
+  Expected current header version (required if updating header)
+</ParamField>
+
+<ParamField body="body" type="string">
+  Base64-encoded encrypted body (optional)
+</ParamField>
+
+<ParamField body="expectedBodyVersion" type="number">
+  Expected current body version (required if updating body)
+</ParamField>
+
+#### Example Request (Update Both)
+
+```bash
+curl -X POST https://api.happy-servers.com/v1/artifacts/550e8400-e29b-41d4-a716-446655440000 \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "header": "bmV3SGVhZGVyRGF0YQ==",
+    "expectedHeaderVersion": 2,
+    "body": "bmV3Qm9keURhdGE=",
+    "expectedBodyVersion": 3
+  }'
+```
+
+#### Example Response (Success)
+
+```json
+{
+  "success": true,
+  "headerVersion": 3,
+  "bodyVersion": 4
+}
+```
+
+#### Example Response (Version Mismatch)
+
+```json
+{
+  "success": false,
+  "error": "version-mismatch",
+  "currentHeaderVersion": 5,
+  "currentHeader": "Y3VycmVudEhlYWRlcg==",
+  "currentBodyVersion": 6,
+  "currentBody": "Y3VycmVudEJvZHk="
+}
+```
+
+<Note>
+Version mismatch response includes current values so client can merge changes and retry.
+</Note>
+
+#### Example Request (Update Header Only)
+
+```bash
+curl -X POST https://api.happy-servers.com/v1/artifacts/550e8400-e29b-41d4-a716-446655440000 \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "header": "bmV3SGVhZGVyRGF0YQ==",
+    "expectedHeaderVersion": 2
+  }'
+```
+
+#### Example Response
+
+```json
+{
+  "success": true,
+  "headerVersion": 3
+}
+```
+
+#### Error Responses
+
+**404 Not Found**
+```json
+{
+  "error": "Artifact not found"
+}
+```
+
+## Delete Artifact
+
+### DELETE /v1/artifacts/:id
+
+Delete an artifact and emit delete event.
+
+<ParamField path="id" type="string" required>
+  Artifact UUID
+</ParamField>
+
+#### Example Request
+
+```bash
+curl -X DELETE https://api.happy-servers.com/v1/artifacts/550e8400-e29b-41d4-a716-446655440000 \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+#### Example Response
+
+```json
+{
+  "success": true
+}
+```
+
+#### Error Responses
+
+**404 Not Found**
+```json
+{
+  "error": "Artifact not found"
+}
+```
+
+## Real-time Events
+
+Artifact changes emit WebSocket events to all user-scoped connections:
+
+### new-artifact Event
+
+Emitted when artifact is created:
+
+```typescript
+{
+  t: 'new-artifact',
+  seq: 123,
+  kid: 'update-key',
+  artifact: {
+    id: '550e8400-e29b-41d4-a716-446655440000',
+    header: 'encrypted...',
+    headerVersion: 1,
+    body: 'encrypted...',
+    bodyVersion: 1,
+    dataEncryptionKey: 'wrappedKey...',
+    seq: 0,
+    createdAt: 1704067200000,
+    updatedAt: 1704067200000
+  }
+}
+```
+
+### update-artifact Event
+
+Emitted when artifact is updated:
+
+```typescript
+{
+  t: 'update-artifact',
+  seq: 124,
+  kid: 'update-key',
+  id: '550e8400-e29b-41d4-a716-446655440000',
+  header?: {
+    version: 2,
+    value: 'encrypted...'
+  },
+  body?: {
+    version: 4,
+    value: 'encrypted...'
+  }
+}
+```
+
+### delete-artifact Event
+
+Emitted when artifact is deleted:
+
+```typescript
+{
+  t: 'delete-artifact',
+  seq: 125,
+  kid: 'update-key',
+  id: '550e8400-e29b-41d4-a716-446655440000'
+}
+```
+
+## Encryption
+
+Artifact header and body are encrypted using the same schemes as sessions:
+
+1. **Legacy variant**: XSalsa20-Poly1305
+2. **DataKey variant**: AES-256-GCM
+
+The encryption format:
+```
+[version(1) | nonce(12) | ciphertext | authTag(16)]
+```
+
+The `dataEncryptionKey` wraps the content encryption key:
+```
+[version(1) | ephPublicKey(32) | nonce(24) | encryptedKey(32+16)]
+```
+
+See encryption documentation for full details.
+
+## Optimistic Concurrency Control
+
+Artifacts use version numbers to prevent lost updates:
+
+1. Client reads artifact with versions (e.g., headerVersion: 5, bodyVersion: 3)
+2. Client modifies header locally
+3. Client sends update with expectedHeaderVersion: 5
+4. If server version matches, update succeeds and returns new version (6)
+5. If server version differs, update fails with current values
+6. Client merges and retries
+
+This prevents the "lost update" problem in concurrent scenarios.
+
+## Error Codes
+
+| Status | Error | Description |
+|--------|-------|-------------|
+| 404 | Artifact not found | Artifact doesn't exist or not owned by user |
+| 409 | ID conflict | Artifact ID already exists for another user |
+| 401 | Unauthorized | Missing or invalid Bearer token |
+| 500 | Server error | Failed to process request |

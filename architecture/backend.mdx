@@ -1,0 +1,552 @@
+---
+title: Backend Server Architecture
+description: Server-side components, event routing, and data persistence
+---
+
+The Happy backend (`packages/happy-server`) is a Node.js Fastify server that coordinates real-time communication and persistent storage for Happy Coder.
+
+## System Overview
+
+```mermaid
+graph TB
+    subgraph Clients
+        CLI[CLI Client]
+        Mobile[Mobile App]
+        Daemon[Machine Daemon]
+    end
+
+    subgraph "Happy Server"
+        API[Fastify API]
+        Socket[Socket.IO]
+        Events[Event Router]
+    end
+
+    subgraph Storage
+        PG[(Postgres)]
+        Redis[(Redis)]
+        S3[(S3/MinIO)]
+    end
+
+    CLI --> API
+    Mobile --> API
+    Daemon --> API
+    CLI --> Socket
+    Mobile --> Socket
+    Daemon --> Socket
+
+    API --> PG
+    API --> S3
+    Socket --> Events
+    Events --> Redis
+    Events --> PG
+```
+
+## Technology Stack
+
+- **Runtime**: Node.js 20
+- **Web Framework**: Fastify 5 with Zod type provider
+- **Database**: Postgres via Prisma ORM
+- **Cache/Bus**: Redis (ioredis)
+- **Real-time**: Socket.IO
+- **Blob Storage**: S3-compatible (MinIO)
+- **Crypto**: privacy-kit for tokens and service encryption
+- **Metrics**: Prometheus-style `/metrics` endpoint
+
+## Process Lifecycle
+
+```mermaid
+flowchart TD
+    Start([main.ts]) --> DB[Connect Postgres]
+    DB --> Cache[Init Activity Cache]
+    Cache --> Redis[Redis ping]
+    Redis --> Crypto[Init Crypto Modules]
+
+    subgraph Crypto Initialization
+        Crypto --> Encrypt[initEncrypt - KeyTree]
+        Crypto --> GitHub[initGithub - OAuth/Webhooks]
+        Crypto --> S3[loadFiles - S3 Bucket]
+        Crypto --> Auth[auth.init - Token Gen]
+    end
+
+    Encrypt & GitHub & S3 & Auth --> Servers[Start Servers]
+
+    subgraph Server Startup
+        Servers --> API[API Server]
+        Servers --> Metrics[Metrics Server]
+        Servers --> DBMetrics[DB Metrics Updater]
+        Servers --> Presence[Presence Timeout Loop]
+    end
+
+    API & Metrics & DBMetrics & Presence --> Running([Running])
+    Running --> |SIGTERM| Shutdown[Shutdown Hooks]
+    Shutdown --> DBDisconnect[DB Disconnect]
+    Shutdown --> FlushCache[Flush Activity Cache]
+```
+
+Entry point: `packages/happy-server/sources/main.ts`
+
+**Startup sequence**:
+1. Connect Postgres (`db.$connect()`)
+2. Initialize activity cache (presence) and ping Redis
+3. Initialize crypto modules:
+   - `initEncrypt()` - KeyTree from `HANDY_MASTER_SECRET`
+   - `initGithub()` - GitHub App/webhooks configuration
+   - `loadFiles()` - S3 bucket verification
+   - `auth.init()` - Token generator/verifier
+4. Start servers: API, metrics, DB metrics updater, presence timeout loop
+5. Register shutdown hooks for DB disconnect and cache flush
+
+## API Layer
+
+```mermaid
+graph LR
+    subgraph "Fastify Server"
+        Hooks[Global Hooks]
+        Auth[authenticate decorator]
+
+        subgraph Routes
+            direction TB
+            R1[authRoutes]
+            R2[sessionRoutes]
+            R3[machinesRoutes]
+            R4[artifactsRoutes]
+            R5[accessKeysRoutes]
+            R6[kvRoutes]
+            R7[accountRoutes]
+            R8[userRoutes / feedRoutes]
+            R9[pushRoutes]
+            R10[connectRoutes / voiceRoutes]
+        end
+    end
+
+    SocketIO[Socket.IO /v1/updates]
+
+    Client --> Hooks --> Auth --> Routes
+    Client --> SocketIO
+```
+
+`startApi()` in `sources/app/api/api.ts` wires the HTTP server:
+- Fastify instance with Zod validators/serializers
+- Global hooks for monitoring and error handling
+- `authenticate` decorator verifying Bearer tokens
+- Route modules under `sources/app/api/routes`
+- Socket.IO server attached at `/v1/updates`
+
+**HTTP routes by domain**:
+- **Auth**: `authRoutes`
+- **Sessions + messages**: `sessionRoutes`
+- **Machines**: `machinesRoutes`
+- **Artifacts**: `artifactsRoutes`
+- **Access keys**: `accessKeysRoutes`
+- **Key-value store**: `kvRoutes`
+- **Account + usage**: `accountRoutes`
+- **Social + feed**: `userRoutes`, `feedRoutes`
+- **Push tokens**: `pushRoutes`
+- **Integrations**: `connectRoutes`, `voiceRoutes`
+- **Version checks**: `versionRoutes`
+
+## Authentication and Tokens
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Server
+    participant DB as Postgres
+    participant Cache as Token Cache
+
+    Client->>Server: POST /v1/auth (signed challenge + public key)
+    Server->>DB: Upsert account by public key
+    DB-->>Server: Account record
+    Server->>Server: Generate Bearer token (privacy-kit)
+    Server->>Cache: Cache token
+    Server-->>Client: Bearer token
+
+    Note over Client,Cache: Subsequent requests
+
+    Client->>Server: Request + Bearer token
+    Server->>Cache: Verify token
+    Cache-->>Server: Valid / Account ID
+    Server-->>Client: Response
+```
+
+The backend uses **passwordless authentication**:
+- Clients authenticate with signed challenge (`/v1/auth`) using public key
+- Server upserts account by public key and returns Bearer token
+- Tokens generated/verified by privacy-kit using `HANDY_MASTER_SECRET`
+- Tokens cached in-memory for fast verification
+
+GitHub OAuth uses short-lived "ephemeral" tokens to protect callback flow.
+
+## Real-Time Sync Architecture
+
+```mermaid
+graph TB
+    subgraph Connections
+        U1[User Client 1]
+        U2[User Client 2]
+        S1[Session Client]
+        M1[Machine Daemon]
+    end
+
+    subgraph "Socket.IO Server"
+        Router[Event Router]
+
+        subgraph Scopes
+            US[user-scoped]
+            SS[session-scoped]
+            MS[machine-scoped]
+        end
+    end
+
+    U1 & U2 --> US
+    S1 --> SS
+    M1 --> MS
+
+    US & SS & MS --> Router
+
+    Router --> |persistent update| DB[(Postgres)]
+    Router --> |ephemeral event| Clients((Filtered Recipients))
+```
+
+### Connection Types
+
+Socket.IO connections tagged by scope:
+- **`user-scoped`**: Receive all user updates
+- **`session-scoped`**: Receive updates only for one session
+- **`machine-scoped`**: Daemon connections for machine state
+
+```typescript
+// packages/happy-server/sources/app/events/eventRouter.ts
+
+export interface SessionScopedConnection {
+    connectionType: 'session-scoped'
+    socket: Socket
+    userId: string
+    sessionId: string
+}
+
+export interface UserScopedConnection {
+    connectionType: 'user-scoped'
+    socket: Socket
+    userId: string
+}
+
+export interface MachineScopedConnection {
+    connectionType: 'machine-scoped'
+    socket: Socket
+    userId: string
+    machineId: string
+}
+
+export type ClientConnection = 
+    SessionScopedConnection | 
+    UserScopedConnection | 
+    MachineScopedConnection
+```
+
+### Event Router
+
+`EventRouter` (`sources/app/events/eventRouter.ts`) maintains per-user connection sets and routes:
+- **Persistent `update` events**: Database-backed changes with user-level monotonic `seq`
+- **Ephemeral events**: Presence/usage signals not persisted
+
+Router implements recipient filters:
+- `all-interested-in-session`: All listeners for specific session
+- `user-scoped-only`: Only user-scoped connections
+- `machine-scoped-only`: User-scoped + specific machine
+- `all-user-authenticated-connections`: All connections for user
+
+<Expandable title="EventRouter recipient filtering logic">
+
+```typescript
+export type RecipientFilter =
+    | { type: 'all-interested-in-session'; sessionId: string }
+    | { type: 'user-scoped-only' }
+    | { type: 'machine-scoped-only'; machineId: string }
+    | { type: 'all-user-authenticated-connections' }
+
+// Filters connections based on type:
+// - all-interested-in-session: user-scoped + session-scoped for that session
+// - user-scoped-only: only user-scoped connections
+// - machine-scoped-only: user-scoped + specific machine connection
+// - all-user-authenticated-connections: all connection types
+```
+
+This prevents sending irrelevant updates to clients and reduces bandwidth.
+
+</Expandable>
+
+### Update Sequence Numbers
+
+- `Account.seq` is per-user update counter
+- Incremented by `allocateUserSeq` for each persistent update
+- Used as `UpdatePayload.seq` for client sync ordering
+- Sessions and artifacts maintain their own `seq` for per-object ordering
+
+## Presence and Activity
+
+```mermaid
+flowchart LR
+    subgraph "High Frequency"
+        Events[session-alive / machine-alive]
+        Cache[Activity Cache]
+    end
+
+    subgraph "Batched Writes"
+        Batch[Batch Processor]
+        DB[(Postgres)]
+    end
+
+    subgraph "Timeout Loop"
+        Timer[10 min timer]
+        Offline[Mark Inactive]
+        Emit[Emit offline update]
+    end
+
+    Events --> |debounce| Cache
+    Cache --> |batch| Batch --> DB
+    Timer --> Cache
+    Cache --> |stale entries| Offline --> DB
+    Offline --> Emit
+```
+
+Presence handled in `sources/app/presence`:
+- `session-alive` and `machine-alive` events debounced in memory (ActivityCache)
+- Database writes batched to reduce write load
+- Timeout loop marks sessions/machines inactive after 10 minutes
+- Emits offline ephemeral update on timeout
+
+Splits high-frequency presence from durable storage updates.
+
+## Storage and Persistence
+
+### Database Schema
+
+```mermaid
+erDiagram
+    Account ||--o{ Session : owns
+    Account ||--o{ Machine : owns
+    Account ||--o{ Artifact : owns
+    Account ||--o{ UserKVStore : owns
+    Account ||--o{ UsageReport : tracks
+    Account ||--o{ UserRelationship : has
+    Account ||--o{ UserFeedItem : receives
+
+    Session ||--o{ SessionMessage : contains
+    Session ||--o{ AccessKey : grants
+
+    Machine ||--o{ AccessKey : receives
+
+    Account {
+        string publicKey
+        string profile
+        int seq
+    }
+
+    Session {
+        string metadata
+        int seq
+    }
+
+    Machine {
+        string metadata
+        string daemonState
+    }
+
+    Artifact {
+        string header
+        bytes body
+        string key
+    }
+```
+
+Prisma models in `prisma/schema.prisma`:
+- **`Account`**: Public key identity, profile, settings, seq counters
+- **`Session` + `SessionMessage`**: Encrypted session metadata and message blobs
+- **`Machine`**: Encrypted machine metadata + daemon state
+- **`Artifact`**: Encrypted header/body + per-artifact key
+- **`AccessKey`**: Encrypted per-session-per-machine access keys
+- **`UserKVStore`**: Encrypted values with optimistic versions
+- **`UsageReport`**: Usage aggregation per session/key
+- **`UserRelationship` + `UserFeedItem`**: Social graph and feed
+
+### Transactions and Retries
+
+```mermaid
+flowchart TD
+    Start([inTx call]) --> Begin[Begin Transaction]
+    Begin --> |Serializable| Exec[Execute Operations]
+    Exec --> Commit{Commit}
+
+    Commit --> |Success| After[afterTx callbacks]
+    After --> Emit[Emit Socket Updates]
+    Emit --> Done([Complete])
+
+    Commit --> |P2034 Error| Retry{Retry?}
+    Retry --> |Yes| Begin
+    Retry --> |Max retries| Fail([Throw Error])
+```
+
+`inTx()` wraps Prisma transactions with:
+- Serializable isolation
+- Automatic retry on `P2034` (serialization failures)
+- `afterTx()` to emit socket updates after commit
+
+Pattern used for multi-write operations like batch KV mutation and session deletion.
+
+<Expandable title="Transaction wrapper implementation pattern">
+
+```typescript
+// sources/storage/inTx.ts
+
+export async function inTx<T>(
+  fn: (tx: PrismaClient) => Promise<T>
+): Promise<T> {
+  const maxRetries = 5
+  let attempt = 0
+
+  while (attempt < maxRetries) {
+    try {
+      return await db.$transaction(fn, {
+        isolationLevel: 'Serializable'
+      })
+    } catch (error) {
+      if (error.code === 'P2034' && attempt < maxRetries - 1) {
+        attempt++
+        await delay(Math.pow(2, attempt) * 100) // Exponential backoff
+        continue
+      }
+      throw error
+    }
+  }
+}
+```
+
+This prevents lost updates in concurrent scenarios.
+
+</Expandable>
+
+### Blob Storage (S3/MinIO)
+
+S3-compatible storage for user assets:
+- `storage/files.ts` configures S3 client
+- `uploadImage` processes and stores files, writes metadata to `UploadedFile`
+- Public URLs derived from `S3_PUBLIC_URL`
+
+### Redis
+
+Redis client initialized in `main.ts` and pinged at startup. Available for:
+- Caching
+- Pub/sub (for horizontal scaling)
+- Rate limiting
+
+## Data Confidentiality Model
+
+```mermaid
+graph TB
+    subgraph "Client-side Encryption"
+        C1[Session metadata]
+        C2[Agent state]
+        C3[Daemon state]
+        C4[Message content]
+        C5[Artifacts]
+        C6[KV values]
+    end
+
+    subgraph "Server-side Encryption"
+        S1[GitHub OAuth tokens]
+        S2[OpenAI tokens]
+        S3[Anthropic tokens]
+        S4[Gemini tokens]
+    end
+
+    C1 & C2 & C3 & C4 & C5 & C6 --> |opaque blobs| DB[(Postgres)]
+    S1 & S2 & S3 & S4 --> |KeyTree from HANDY_MASTER_SECRET| DB
+
+    style C1 fill:#e1f5fe
+    style C2 fill:#e1f5fe
+    style C3 fill:#e1f5fe
+    style C4 fill:#e1f5fe
+    style C5 fill:#e1f5fe
+    style C6 fill:#e1f5fe
+    style S1 fill:#fff3e0
+    style S2 fill:#fff3e0
+    style S3 fill:#fff3e0
+    style S4 fill:#fff3e0
+```
+
+- Session metadata, agent state, daemon state, message content stored as **opaque encrypted strings/blobs**
+- Artifacts and KV values stored encrypted, base64 encoded on wire
+- Server only encrypts/decrypts **service tokens** using KeyTree from `HANDY_MASTER_SECRET`
+
+## Integrations
+
+- **GitHub**: OAuth connect + webhook verification (optional)
+- **AI vendors**: Encrypted token storage for `openai`, `anthropic`, `gemini`
+- **Voice**: RevenueCat subscription check + ElevenLabs token minting
+- **Push tokens**: Stored for notification delivery
+
+## Observability
+
+### Health Checks
+- `/health` route checks DB connectivity
+
+### Metrics
+- Metrics server exposes `/metrics` for Prometheus
+- HTTP request counters and duration histograms via Fastify hooks
+- WebSocket event counters and connection gauges in `metrics2.ts`
+
+### Logging
+
+Structured logging with module tags:
+```typescript
+log({ module: 'websocket' }, `User connected: ${userId}`)
+```
+
+Includes both Unix milliseconds (`time`) and local time (`localTime`) for correlation.
+
+## Implementation References
+
+<CodeGroup>
+```typescript packages/happy-server/sources/main.ts
+// Entrypoint and startup sequence
+```
+
+```typescript packages/happy-server/sources/app/api/api.ts
+// API server setup
+```
+
+```typescript packages/happy-server/sources/app/api/socket.ts
+// Socket.IO server
+```
+
+```typescript packages/happy-server/sources/app/events/eventRouter.ts
+// Event routing logic
+```
+
+```typescript packages/happy-server/sources/app/presence
+// Presence tracking
+```
+
+```typescript packages/happy-server/sources/storage
+// Database and storage utilities
+```
+
+```typescript packages/happy-server/prisma/schema.prisma
+// Prisma database schema
+```
+</CodeGroup>
+
+## Related Documentation
+
+<CardGroup cols={2}>
+  <Card title="CLI Architecture" icon="terminal" href="/architecture/cli">
+    Client-side components and API clients
+  </Card>
+  <Card title="Encryption" icon="lock" href="/architecture/encryption">
+    End-to-end encryption implementation
+  </Card>
+  <Card title="Protocol" icon="network-wired" href="/architecture/protocol">
+    WebSocket and HTTP protocol specification
+  </Card>
+</CardGroup>

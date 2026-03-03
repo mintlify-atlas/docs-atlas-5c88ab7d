@@ -1,0 +1,460 @@
+---
+title: 'Mobile & Web Apps'
+description: 'Control AI coding sessions from your phone or browser'
+icon: 'mobile-screen'
+---
+
+Use the Happy mobile and web apps to control your AI coding sessions from anywhere.
+
+## Overview
+
+The Happy ecosystem consists of three components:
+
+<CardGroup cols={3}>
+  <Card title="CLI (Desktop)" icon="terminal">
+    Runs on your development machine
+    - Executes AI commands
+    - Manages file system
+    - Spawns sessions
+  </Card>
+  
+  <Card title="Mobile/Web App" icon="mobile">
+    Control interface
+    - Send prompts
+    - Approve permissions
+    - Monitor sessions
+  </Card>
+  
+  <Card title="Cloud Server" icon="cloud">
+    Coordination layer
+    - Encrypted messaging
+    - Real-time sync
+    - Push notifications
+  </Card>
+</CardGroup>
+
+## Access Methods
+
+### Mobile App (iOS/Android)
+
+<Note>
+Mobile app availability coming soon. For now, use the web app.
+</Note>
+
+### Web App
+
+Access the web interface at:
+
+```
+https://app.happy.engineering
+```
+
+**Features:**
+- Full session control
+- Real-time message streaming
+- Permission management
+- Machine monitoring
+
+## Initial Setup
+
+<Steps>
+  <Step title="Authenticate CLI on desktop">
+    First, authenticate on your development machine:
+    
+    ```bash
+    happy auth login
+    ```
+    
+    This will display a QR code.
+  </Step>
+  
+  <Step title="Scan QR code with mobile/web app">
+    Open the Happy app and scan the QR code displayed in your terminal.
+    
+    <Frame>
+      <img src="/images/qr-code-example.png" alt="QR code authentication" />
+    </Frame>
+  </Step>
+  
+  <Step title="Approve connection">
+    The app will:
+    1. Establish encrypted connection
+    2. Register your device
+    3. Display your connected machines
+    
+    You're now ready to control sessions remotely!
+  </Step>
+</Steps>
+
+## Controlling Sessions
+
+### Starting a Session
+
+<Tabs>
+  <Tab title="From Desktop">
+    Start a session from terminal:
+    
+    ```bash
+    happy gemini
+    ```
+    
+    **What happens:**
+    1. Session starts on your machine
+    2. QR code appears
+    3. Scan with mobile app
+    4. Session appears in app
+    5. You can now send prompts from mobile
+  </Tab>
+  
+  <Tab title="From Mobile/Web">
+    Start a session remotely:
+    
+    1. Open Happy app
+    2. Select your machine
+    3. Tap "Start Session"
+    4. Choose agent (Claude/Gemini/Codex)
+    5. Session spawns on your machine
+    6. Start sending prompts
+    
+    <Note>
+    The daemon must be running on your machine for remote session spawning.
+    </Note>
+  </Tab>
+</Tabs>
+
+### Sending Prompts
+
+<Steps>
+  <Step title="Type your message">
+    Enter your prompt in the message field:
+    
+    ```
+    Create a REST API for user management
+    ```
+  </Step>
+  
+  <Step title="Agent processes on desktop">
+    The AI agent:
+    - Receives prompt on desktop
+    - Plans and executes tasks
+    - Streams progress to mobile
+  </Step>
+  
+  <Step title="View real-time output">
+    See live updates in the mobile app:
+    - Thinking indicators
+    - Tool calls (file edits, bash commands)
+    - Generated code
+    - Execution results
+  </Step>
+</Steps>
+
+### Permission Approval
+
+When the agent needs permission, you'll see a request in the app:
+
+<Frame>
+  <img src="/images/permission-request.png" alt="Permission request" />
+</Frame>
+
+**Approval flow:**
+1. Agent requests permission (e.g., "Run bash command")
+2. Notification sent to mobile
+3. You review the request
+4. Approve or deny
+5. Result sent back to agent
+
+**Permission modes:**
+- `default` - Ask for dangerous operations
+- `safe-yolo` - Auto-approve safe operations
+- `yolo` - Auto-approve all operations
+- `read-only` - No write operations
+
+### Monitoring Sessions
+
+**Session list view:**
+- Active sessions across all machines
+- Session status (thinking/idle/error)
+- Last activity timestamp
+- Agent type (Claude/Gemini/Codex)
+
+**Session detail view:**
+- Full conversation history
+- Files modified
+- Commands executed
+- Token usage
+
+## Machine Management
+
+### Machine List
+
+View all your connected machines:
+
+```
+MacBook Pro (macOS)
+├── Status: Online
+├── Version: 0.9.0
+├── Sessions: 2 active
+└── Last seen: 2 minutes ago
+
+Linux Workstation (Ubuntu)
+├── Status: Offline
+├── Version: 0.8.5
+├── Sessions: 0 active
+└── Last seen: 2 hours ago
+```
+
+### Machine Actions
+
+<AccordionGroup>
+  <Accordion title="Start session on machine">
+    Remotely spawn a new session:
+    
+    1. Select machine
+    2. Tap "Start Session"
+    3. Choose:
+       - Agent type (Claude/Gemini/Codex)
+       - Working directory
+       - Permission mode
+    4. Session starts on remote machine
+  </Accordion>
+  
+  <Accordion title="Stop daemon">
+    Remotely stop the daemon:
+    
+    1. Select machine
+    2. Tap "Stop Daemon"
+    3. Confirm action
+    4. Daemon shuts down gracefully
+    
+    <Warning>
+    Active sessions continue running even after stopping daemon.
+    </Warning>
+  </Accordion>
+  
+  <Accordion title="View machine details">
+    See machine information:
+    - Hostname
+    - Platform (OS)
+    - CLI version
+    - Home directory
+    - Happy home directory
+    - Daemon status
+    - Active sessions
+  </Accordion>
+</AccordionGroup>
+
+## Push Notifications
+
+### Notification Types
+
+<CardGroup cols={2}>
+  <Card title="Session Ready" icon="circle-check">
+    ```
+    It's ready!
+    Gemini is waiting for your command
+    ```
+  </Card>
+  
+  <Card title="Permission Request" icon="hand">
+    ```
+    Permission Required
+    Approve bash command execution
+    ```
+  </Card>
+  
+  <Card title="Task Complete" icon="flag-checkered">
+    ```
+    Task Completed
+    API implementation finished
+    ```
+  </Card>
+  
+  <Card title="Error Occurred" icon="circle-exclamation">
+    ```
+    Session Error
+    Gemini quota exceeded
+    ```
+  </Card>
+</CardGroup>
+
+### Sending Custom Notifications
+
+From CLI:
+
+```bash
+# Send notification to all devices
+happy notify -p "Deployment complete!"
+
+# With custom title
+happy notify -t "Production" -p "Server update complete"
+```
+
+## Real-Time Communication
+
+### Message Flow
+
+```mermaid
+sequenceDiagram
+    participant M as Mobile App
+    participant S as Cloud Server
+    participant D as Desktop CLI
+    
+    M->>S: Send prompt
+    S->>D: Forward (encrypted)
+    D->>D: Execute task
+    D->>S: Stream progress
+    S->>M: Forward (encrypted)
+    M->>M: Display updates
+```
+
+### Encryption
+
+All communication is end-to-end encrypted:
+
+- **Keys**: Generated on device, never sent to server
+- **Encryption**: TweetNaCl (modern crypto)
+- **Server role**: Relay only, cannot decrypt
+
+<Info>
+The server **cannot read** your messages, code, or files. Everything is encrypted client-side before transmission.
+</Info>
+
+## Offline Behavior
+
+### Desktop CLI Offline
+
+When your development machine loses connection:
+
+- Mobile app shows "Offline" status
+- Messages queue for delivery
+- CLI continues working locally
+- Auto-reconnects when online
+- Queued messages delivered
+
+### Mobile App Offline
+
+When your phone loses connection:
+
+- CLI continues executing
+- Messages buffer on server
+- App syncs when reconnected
+- Full history preserved
+
+## Advanced Features
+
+### Multi-Device Sync
+
+Control the same session from multiple devices:
+
+```
+iPhone → Session ABC ← iPad
+          ↓
+     Desktop CLI
+```
+
+- Changes sync instantly
+- All devices see same state
+- No conflicts
+
+### Session Resume
+
+Resume sessions across devices:
+
+1. Start session on Desktop CLI
+2. Disconnect
+3. Open mobile app
+4. Session history available
+5. Send new prompts
+6. CLI continues execution
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="QR code won't scan">
+    **Try these steps:**
+    
+    1. Ensure QR code is fully visible
+    2. Increase terminal font size
+    3. Use better lighting
+    4. Try web app instead of mobile
+    5. Use manual token entry (if available)
+  </Accordion>
+  
+  <Accordion title="Machine shows offline">
+    **Check on desktop:**
+    
+    ```bash
+    # Check daemon status
+    happy daemon status
+    
+    # Restart daemon
+    happy daemon stop
+    happy daemon start
+    
+    # Check auth status
+    happy auth status
+    ```
+  </Accordion>
+  
+  <Accordion title="Messages not syncing">
+    **Network issues:**
+    
+    1. Check internet connection
+    2. Verify firewall settings
+    3. Test with: `happy notify -p "test"`
+    4. Check logs: `happy daemon logs`
+    
+    **Server issues:**
+    
+    - Check https://status.happy.engineering
+    - Wait for service restoration
+    - Messages will sync when online
+  </Accordion>
+  
+  <Accordion title="Can't start remote session">
+    **Requirements:**
+    
+    - Daemon must be running: `happy daemon status`
+    - Machine must be online
+    - CLI version must be up-to-date
+    
+    **Fix:**
+    ```bash
+    npm upgrade -g happy-coder
+    happy daemon start
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Security Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Use permission modes" icon="shield-check">
+    Don't use `yolo` mode unless necessary. Review dangerous operations.
+  </Card>
+  
+  <Card title="Monitor active sessions" icon="eye">
+    Regularly check session list for unexpected activity.
+  </Card>
+  
+  <Card title="Secure your device" icon="lock">
+    Use device lock/PIN. Anyone with your phone can control sessions.
+  </Card>
+  
+  <Card title="Logout when needed" icon="arrow-right-from-bracket">
+    Use `happy auth logout` on shared machines.
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Authentication Guide" icon="key" href="/guides/authentication">
+    Learn about QR code authentication flow
+  </Card>
+  
+  <Card title="CLI Usage" icon="terminal" href="/guides/cli-usage">
+    Master the Happy CLI commands
+  </Card>
+</CardGroup>

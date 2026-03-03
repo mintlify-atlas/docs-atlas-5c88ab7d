@@ -1,0 +1,388 @@
+---
+title: 'Key-Value Store'
+description: 'Encrypted key-value store with atomic batch mutations'
+---
+
+## Overview
+
+The KV store provides encrypted key-value storage with version control and atomic batch mutations. All values are end-to-end encrypted by the client.
+
+**Authentication Required**: All endpoints require Bearer token.
+
+## KV Item Object
+
+<ResponseField name="key" type="string">
+  The item key (plain text)
+</ResponseField>
+
+<ResponseField name="value" type="string">
+  Base64-encoded encrypted value
+</ResponseField>
+
+<ResponseField name="version" type="number">
+  Version number for optimistic concurrency control
+</ResponseField>
+
+## Get Single Value
+
+### GET /v1/kv/:key
+
+Retrieve a single key-value pair.
+
+<ParamField path="key" type="string" required>
+  The key to retrieve
+</ParamField>
+
+#### Example Request
+
+```bash
+curl https://api.happy-servers.com/v1/kv/user.preferences \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+#### Example Response
+
+```json
+{
+  "key": "user.preferences",
+  "value": "dmVyc2lvbm5vbmNlY2lwaGVydGV4dGF1dGhUYWc=",
+  "version": 3
+}
+```
+
+#### Error Responses
+
+**404 Not Found**
+```json
+{
+  "error": "Key not found"
+}
+```
+
+## List Keys
+
+### GET /v1/kv
+
+List key-value pairs with optional prefix filtering.
+
+<ParamField query="prefix" type="string">
+  Filter keys by prefix (e.g., "user." returns "user.name", "user.email")
+</ParamField>
+
+<ParamField query="limit" type="number" default="100">
+  Maximum items to return (1-1000)
+</ParamField>
+
+#### Example Request
+
+```bash
+curl "https://api.happy-servers.com/v1/kv?prefix=user.&limit=50" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+#### Example Response
+
+```json
+{
+  "items": [
+    {
+      "key": "user.preferences",
+      "value": "dmVyc2lvbm5vbmNlY2lwaGVydGV4dGF1dGhUYWc=",
+      "version": 3
+    },
+    {
+      "key": "user.settings",
+      "value": "ZW5jcnlwdGVkU2V0dGluZ3NEYXRh",
+      "version": 1
+    }
+  ]
+}
+```
+
+## Bulk Get Values
+
+### POST /v1/kv/bulk
+
+Retrieve multiple values in a single request.
+
+<ParamField body="keys" type="string[]" required>
+  Array of keys to retrieve (1-100 keys)
+</ParamField>
+
+#### Example Request
+
+```bash
+curl -X POST https://api.happy-servers.com/v1/kv/bulk \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "keys": ["user.preferences", "user.settings", "user.theme"]
+  }'
+```
+
+#### Example Response
+
+```json
+{
+  "values": [
+    {
+      "key": "user.preferences",
+      "value": "dmVyc2lvbm5vbmNlY2lwaGVydGV4dGF1dGhUYWc=",
+      "version": 3
+    },
+    {
+      "key": "user.settings",
+      "value": "ZW5jcnlwdGVkU2V0dGluZ3NEYXRh",
+      "version": 1
+    }
+  ]
+}
+```
+
+<Note>
+Keys that don't exist are silently omitted from the response.
+</Note>
+
+## Atomic Batch Mutation
+
+### POST /v1/kv
+
+Atomically mutate multiple key-value pairs. All mutations succeed or all fail (transactional).
+
+<ParamField body="mutations" type="array" required>
+  Array of mutation objects (1-100 mutations)
+</ParamField>
+
+#### Mutation Object
+
+<ParamField body="key" type="string" required>
+  The key to mutate
+</ParamField>
+
+<ParamField body="value" type="string | null" required>
+  Base64-encoded encrypted value, or null to delete
+</ParamField>
+
+<ParamField body="version" type="number" required>
+  Expected current version (-1 for new keys)
+</ParamField>
+
+#### Example Request (Create and Update)
+
+```bash
+curl -X POST https://api.happy-servers.com/v1/kv \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "mutations": [
+      {
+        "key": "user.newkey",
+        "value": "bmV3RW5jcnlwdGVkVmFsdWU=",
+        "version": -1
+      },
+      {
+        "key": "user.preferences",
+        "value": "dXBkYXRlZFByZWZlcmVuY2Vz",
+        "version": 3
+      }
+    ]
+  }'
+```
+
+#### Example Response (Success)
+
+```json
+{
+  "success": true,
+  "results": [
+    {
+      "key": "user.newkey",
+      "version": 1
+    },
+    {
+      "key": "user.preferences",
+      "version": 4
+    }
+  ]
+}
+```
+
+#### Example Request (Delete)
+
+```bash
+curl -X POST https://api.happy-servers.com/v1/kv \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "mutations": [
+      {
+        "key": "user.oldkey",
+        "value": null,
+        "version": 5
+      }
+    ]
+  }'
+```
+
+#### Example Response (Version Mismatch)
+
+**Status: 409 Conflict**
+
+```json
+{
+  "success": false,
+  "errors": [
+    {
+      "key": "user.preferences",
+      "error": "version-mismatch",
+      "version": 5,
+      "value": "Y3VycmVudFZhbHVl"
+    }
+  ]
+}
+```
+
+<Note>
+On version mismatch, no mutations are applied (atomic rollback). The response includes current values for retry.
+</Note>
+
+## Encryption Format
+
+KV values use the same encryption as other data:
+
+### DataKey Variant (AES-256-GCM)
+
+```
+[version(1) | nonce(12) | ciphertext | authTag(16)]
+```
+
+Base64-encoded for transport:
+```
+"AHJhbmRvbU5vbmNlY2lwaGVydGV4dGRhdGFhdXRoVGFnQnl0ZXM="
+```
+
+### Legacy Variant (NaCl secretbox)
+
+```
+[nonce(24) | ciphertext+authTag]
+```
+
+Base64-encoded:
+```
+"cmFuZG9tTm9uY2UyNGJ5dGVzY2lwaGVydGV4dHdpdGhBdXRo"
+```
+
+## Optimistic Concurrency Control
+
+The KV store uses version numbers to prevent lost updates:
+
+1. **Creating new key**: Use version `-1`
+2. **Updating existing key**: Provide current version
+3. **Server increments version** on successful update
+4. **Version mismatch** returns current value for retry
+
+### Example Flow
+
+```typescript
+// Initial read
+const item = await kvGet('config')
+// { key: 'config', value: 'encrypted...', version: 5 }
+
+// Modify locally
+const newValue = encrypt(modifiedData)
+
+// Try update
+const result = await kvMutate([
+  { key: 'config', value: newValue, version: 5 }
+])
+
+if (result.success) {
+  // New version is 6
+  console.log('Updated to version', result.results[0].version)
+} else {
+  // Someone else updated it to version 7
+  const currentValue = result.errors[0].value
+  // Merge changes and retry with version 7
+}
+```
+
+## Atomic Batch Semantics
+
+Batch mutations are **all-or-nothing**:
+
+- All mutations succeed → Transaction commits, all versions increment
+- Any mutation fails → Transaction rolls back, no changes applied
+- Failure includes current values of conflicting keys
+
+This prevents partial updates and race conditions.
+
+## Use Cases
+
+### User Preferences
+
+```bash
+# Store encrypted preferences
+POST /v1/kv
+{
+  "mutations": [
+    { "key": "prefs.theme", "value": "encrypted...", "version": -1 },
+    { "key": "prefs.notifications", "value": "encrypted...", "version": -1 }
+  ]
+}
+
+# List all preferences
+GET /v1/kv?prefix=prefs.
+```
+
+### Session Cache
+
+```bash
+# Store session data
+POST /v1/kv
+{
+  "mutations": [
+    { "key": "session.abc.data", "value": "encrypted...", "version": -1 }
+  ]
+}
+
+# Retrieve session data
+GET /v1/kv/session.abc.data
+
+# Delete on logout
+POST /v1/kv
+{
+  "mutations": [
+    { "key": "session.abc.data", "value": null, "version": 1 }
+  ]
+}
+```
+
+### Feature Flags
+
+```bash
+# Bulk get all flags
+POST /v1/kv/bulk
+{
+  "keys": ["flag.newUI", "flag.beta", "flag.analytics"]
+}
+```
+
+## Rate Limits
+
+| Operation | Limit |
+|-----------|-------|
+| List items | 1000 keys max |
+| Bulk get | 100 keys per request |
+| Batch mutate | 100 mutations per request |
+| Key length | 256 characters max |
+| Value size | 1 MB max (encrypted) |
+
+## Error Codes
+
+| Status | Error | Description |
+|--------|-------|-------------|
+| 404 | Key not found | Key doesn't exist |
+| 409 | version-mismatch | Version conflict, includes current values |
+| 400 | Invalid request | Malformed request or limits exceeded |
+| 401 | Unauthorized | Missing or invalid Bearer token |
+| 500 | Server error | Failed to process request |

@@ -1,0 +1,661 @@
+---
+title: 'Sandbox Configuration'
+description: 'Configure OS-level sandbox for filesystem and network restrictions'
+icon: 'shield-halved'
+---
+
+Configure Happy's sandbox runtime to restrict AI agent access to files and network resources.
+
+## Overview
+
+The Happy sandbox provides OS-level isolation to:
+
+- **Limit file access** to specific directories
+- **Block sensitive paths** like SSH keys, AWS credentials
+- **Control network access** with domain allowlists/denylists
+- **Prevent accidental damage** from AI coding errors
+
+<Warning>
+Sandbox is **optional** but highly recommended for production use.
+</Warning>
+
+## Quick Start
+
+<Steps>
+  <Step title="Run configuration wizard">
+    ```bash
+    happy sandbox configure
+    ```
+    
+    This launches an interactive setup.
+  </Step>
+  
+  <Step title="Choose scope mode">
+    ```
+    ? How should file access be scoped?
+    ❯ workspace - Full workspace root directory
+      per-project - Only current project directory
+    ```
+    
+    - **Workspace**: AI can access entire workspace (e.g., `~/Workspace`)
+    - **Per-project**: AI limited to directory where session started
+  </Step>
+  
+  <Step title="Select workspace root (if workspace mode)">
+    ```
+    ? Pick your workspace root directory
+    ❯ ~/Developer (suggested)
+      ~/Workspace
+      ~/Develop
+    ```
+    
+    Happy auto-detects common workspace directories.
+  </Step>
+  
+  <Step title="Configure network access">
+    ```
+    ? How should network access be handled?
+    ❯ allowed - Allow all network access (default)
+      blocked - Block all network access (most secure)
+    ```
+  </Step>
+  
+  <Step title="Allow localhost binding">
+    ```
+    ? Allow binding to localhost ports? (for dev servers)
+      Yes
+    ```
+    
+    Enable for local development servers.
+  </Step>
+  
+  <Step title="Review and save">
+    ```json
+    Sandbox configuration summary:
+    {
+      "enabled": true,
+      "workspaceRoot": "~/Developer",
+      "sessionIsolation": "workspace",
+      "customWritePaths": [],
+      "denyReadPaths": ["~/.ssh", "~/.aws", "~/.gnupg"],
+      "extraWritePaths": ["/tmp"],
+      "denyWritePaths": [".env"],
+      "networkMode": "allowed",
+      "allowedDomains": [],
+      "deniedDomains": [],
+      "allowLocalBinding": true
+    }
+    
+    ? Save and enable this sandbox configuration? Yes
+    
+    ✓ Sandbox configuration saved and enabled.
+      Use --no-sandbox to bypass sandboxing for a single session.
+    ```
+  </Step>
+</Steps>
+
+## Configuration Options
+
+### Session Isolation Modes
+
+<Tabs>
+  <Tab title="Workspace Mode">
+    **Full access to workspace root:**
+    
+    ```json
+    {
+      "sessionIsolation": "workspace",
+      "workspaceRoot": "~/Developer"
+    }
+    ```
+    
+    **Access granted:**
+    ```
+    ~/Developer/
+    ├── project-a/     ✓ Read/Write
+    ├── project-b/     ✓ Read/Write
+    └── shared-lib/    ✓ Read/Write
+    ```
+    
+    **Access denied:**
+    ```
+    ~/Documents/       ✗
+    ~/.ssh/            ✗
+    ~/.aws/            ✗
+    ```
+    
+    **Use case:** Working across multiple related projects.
+  </Tab>
+  
+  <Tab title="Per-Project Mode (Strict)">
+    **Limited to current directory:**
+    
+    ```json
+    {
+      "sessionIsolation": "strict",
+      "workspaceRoot": undefined
+    }
+    ```
+    
+    **Example session started in `~/Developer/project-a`:**
+    
+    **Access granted:**
+    ```
+    ~/Developer/project-a/     ✓ Read/Write
+    ```
+    
+    **Access denied:**
+    ```
+    ~/Developer/project-b/     ✗
+    ~/Developer/shared-lib/    ✗
+    ~/.ssh/                    ✗
+    ```
+    
+    **Use case:** Maximum isolation, working on single project.
+  </Tab>
+</Tabs>
+
+### Path Restrictions
+
+<AccordionGroup>
+  <Accordion title="Deny Read Paths">
+    Directories completely blocked from reading:
+    
+    **Default denials:**
+    ```json
+    {
+      "denyReadPaths": [
+        "~/.ssh",      // SSH keys
+        "~/.aws",      // AWS credentials  
+        "~/.gnupg"     // GPG keys
+      ]
+    }
+    ```
+    
+    **Add more:**
+    ```bash
+    # Edit ~/.happy/settings.json
+    {
+      "denyReadPaths": [
+        "~/.ssh",
+        "~/.aws",
+        "~/.config/gcloud",     // Google Cloud
+        "~/Private",            // Personal files
+        "~/.password-store"     // Password manager
+      ]
+    }
+    ```
+  </Accordion>
+  
+  <Accordion title="Extra Write Paths">
+    Additional directories allowed for writing (outside workspace):
+    
+    **Default extras:**
+    ```json
+    {
+      "extraWritePaths": [
+        "/tmp"    // Temporary files
+      ]
+    }
+    ```
+    
+    **Common additions:**
+    ```json
+    {
+      "extraWritePaths": [
+        "/tmp",
+        "~/Downloads",     // Allow saving downloads
+        "~/Documents/AI"   // AI-generated content
+      ]
+    }
+    ```
+  </Accordion>
+  
+  <Accordion title="Deny Write Paths">
+    File patterns blocked from modification:
+    
+    **Default denials:**
+    ```json
+    {
+      "denyWritePaths": [
+        ".env"    // Environment files
+      ]
+    }
+    ```
+    
+    **Recommended additions:**
+    ```json
+    {
+      "denyWritePaths": [
+        ".env",
+        ".env.*",             // .env.local, .env.production
+        "credentials.json",    // API credentials
+        "secrets.yaml",        // Kubernetes secrets
+        ".git/config"          // Git configuration
+      ]
+    }
+    ```
+  </Accordion>
+  
+  <Accordion title="Custom Write Paths">
+    Specific files/directories with write access (outside workspace):
+    
+    **Example:**
+    ```json
+    {
+      "customWritePaths": [
+        "~/notes/ai-sessions/",    // Session notes
+        "~/.config/app/cache"      // App cache
+      ]
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+### Network Configuration
+
+<Tabs>
+  <Tab title="Allowed (Default)">
+    **All network access permitted:**
+    
+    ```json
+    {
+      "networkMode": "allowed",
+      "allowedDomains": [],
+      "deniedDomains": [],
+      "allowLocalBinding": true
+    }
+    ```
+    
+    **What AI can do:**
+    - ✓ Fetch from npm, pip, etc.
+    - ✓ Clone git repositories
+    - ✓ Call external APIs
+    - ✓ Start local dev servers
+    
+    **Use case:** Normal development workflow.
+  </Tab>
+  
+  <Tab title="Blocked (Secure)">
+    **All network access denied:**
+    
+    ```json
+    {
+      "networkMode": "blocked",
+      "allowedDomains": [
+        "*.npmjs.org",       // Allow npm
+        "github.com",        // Allow GitHub
+        "pypi.org"           // Allow pip
+      ],
+      "deniedDomains": [],
+      "allowLocalBinding": true
+    }
+    ```
+    
+    **What AI can do:**
+    - ✓ Access allowlisted domains only
+    - ✓ Bind to localhost (if enabled)
+    - ✗ Call arbitrary external APIs
+    - ✗ Exfiltrate data
+    
+    **Use case:** Maximum security, working with sensitive data.
+  </Tab>
+</Tabs>
+
+### Localhost Binding
+
+**Allow local dev servers:**
+```json
+{
+  "allowLocalBinding": true
+}
+```
+
+**What this enables:**
+```bash
+# AI can run these commands:
+npm run dev          # Binds to localhost:3000
+python -m http.server 8000
+rails server
+```
+
+**Disable for maximum security:**
+```json
+{
+  "allowLocalBinding": false
+}
+```
+
+## Sandbox Commands
+
+### Check Status
+
+```bash
+happy sandbox status
+```
+
+**Output:**
+```
+Sandbox status
+Enabled: yes
+Scope: workspace
+Workspace root: ~/Developer
+Network mode: allowed
+Allow localhost binding: yes
+```
+
+### Disable Sandbox
+
+```bash
+happy sandbox disable
+```
+
+<Warning>
+This disables sandbox **globally**. AI will have full system access.
+</Warning>
+
+### Bypass for Single Session
+
+```bash
+# Run without sandbox (settings unchanged)
+happy --no-sandbox
+happy gemini --no-sandbox
+```
+
+## Configuration File
+
+Sandbox settings stored in:
+
+```bash
+~/.happy/settings.json
+```
+
+**Full example:**
+```json
+{
+  "machineId": "mach_abc123",
+  "onboardingComplete": true,
+  "sandboxConfig": {
+    "enabled": true,
+    "sessionIsolation": "workspace",
+    "workspaceRoot": "~/Developer",
+    "customWritePaths": [
+      "~/notes/ai-sessions/"
+    ],
+    "denyReadPaths": [
+      "~/.ssh",
+      "~/.aws",
+      "~/.gnupg",
+      "~/.config/gcloud"
+    ],
+    "extraWritePaths": [
+      "/tmp",
+      "~/Downloads"
+    ],
+    "denyWritePaths": [
+      ".env",
+      ".env.*",
+      "credentials.json"
+    ],
+    "networkMode": "allowed",
+    "allowedDomains": [],
+    "deniedDomains": [
+      "*.internal.company.com"
+    ],
+    "allowLocalBinding": true
+  }
+}
+```
+
+## Security Recommendations
+
+### Development Environment
+
+<Steps>
+  <Step title="Use workspace mode">
+    ```bash
+    happy sandbox configure
+    # Select: workspace mode
+    # Choose: ~/Developer
+    ```
+  </Step>
+  
+  <Step title="Block sensitive directories">
+    ```json
+    {
+      "denyReadPaths": [
+        "~/.ssh",
+        "~/.aws",
+        "~/.gnupg",
+        "~/.config/gcloud"
+      ]
+    }
+    ```
+  </Step>
+  
+  <Step title="Allow network access">
+    ```json
+    {
+      "networkMode": "allowed",
+      "allowLocalBinding": true
+    }
+    ```
+  </Step>
+  
+  <Step title="Protect secrets">
+    ```json
+    {
+      "denyWritePaths": [
+        ".env",
+        ".env.*",
+        "credentials.json",
+        "secrets.yaml"
+      ]
+    }
+    ```
+  </Step>
+</Steps>
+
+### Production/Sensitive Work
+
+<Steps>
+  <Step title="Use strict mode">
+    ```bash
+    happy sandbox configure
+    # Select: per-project mode
+    ```
+  </Step>
+  
+  <Step title="Block all network">
+    ```json
+    {
+      "networkMode": "blocked",
+      "allowedDomains": [
+        "*.npmjs.org",
+        "github.com"
+      ],
+      "allowLocalBinding": false
+    }
+    ```
+  </Step>
+  
+  <Step title="Extensive read denials">
+    ```json
+    {
+      "denyReadPaths": [
+        "~/.ssh",
+        "~/.aws",
+        "~/.gnupg",
+        "~/.config",
+        "~/Documents",
+        "~/Desktop"
+      ]
+    }
+    ```
+  </Step>
+</Steps>
+
+## Common Patterns
+
+### Monorepo Setup
+
+```json
+{
+  "sessionIsolation": "workspace",
+  "workspaceRoot": "~/monorepo",
+  "extraWritePaths": [
+    "/tmp",
+    "~/monorepo/node_modules/.cache"
+  ]
+}
+```
+
+Allows AI to work across packages while caching properly.
+
+### Contractor/Freelance Work
+
+```json
+{
+  "sessionIsolation": "strict",
+  "denyReadPaths": [
+    "~/.ssh",
+    "~/.aws",
+    "~/*"
+  ],
+  "extraWritePaths": [
+    "/tmp"
+  ],
+  "networkMode": "blocked",
+  "allowedDomains": [
+    "github.com",
+    "*.npmjs.org"
+  ]
+}
+```
+
+Maximum isolation for client projects.
+
+### Open Source Development
+
+```json
+{
+  "sessionIsolation": "workspace",
+  "workspaceRoot": "~/opensource",
+  "networkMode": "allowed",
+  "allowLocalBinding": true,
+  "denyWritePaths": []
+}
+```
+
+Relaxed settings for public projects.
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="AI can't access files">
+    **Error:** `Permission denied: /path/to/file`
+    
+    **Check:**
+    ```bash
+    happy sandbox status
+    ```
+    
+    **Solutions:**
+    
+    1. **Add to workspace:**
+       ```bash
+       # Move project under workspace
+       mv ~/random-location/project ~/Developer/
+       ```
+    
+    2. **Add custom write path:**
+       ```json
+       {
+         "customWritePaths": [
+           "~/random-location/project"
+         ]
+       }
+       ```
+    
+    3. **Disable for session:**
+       ```bash
+       happy --no-sandbox
+       ```
+  </Accordion>
+  
+  <Accordion title="Network requests fail">
+    **Error:** `Network blocked: api.example.com`
+    
+    **Check:**
+    ```bash
+    happy sandbox status
+    # Network mode: blocked
+    ```
+    
+    **Solutions:**
+    
+    1. **Add to allowlist:**
+       ```json
+       {
+         "allowedDomains": [
+           "api.example.com",
+           "*.example.com"
+         ]
+       }
+       ```
+    
+    2. **Change to allowed mode:**
+       ```bash
+       happy sandbox configure
+       # Select: allowed network mode
+       ```
+  </Accordion>
+  
+  <Accordion title="Can't start dev server">
+    **Error:** `Cannot bind to localhost:3000`
+    
+    **Check:**
+    ```bash
+    happy sandbox status
+    # Allow localhost binding: no
+    ```
+    
+    **Solution:**
+    ```bash
+    happy sandbox configure
+    # Select: Yes for localhost binding
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Start strict, relax as needed" icon="shield">
+    Begin with per-project mode, expand to workspace if required.
+  </Card>
+  
+  <Card title="Always block sensitive paths" icon="key">
+    Never allow AI to read SSH keys, AWS credentials, or GPG keys.
+  </Card>
+  
+  <Card title="Use --no-sandbox sparingly" icon="triangle-exclamation">
+    Only disable for specific tasks, not by default.
+  </Card>
+  
+  <Card title="Review config regularly" icon="list-check">
+    Audit `~/.happy/settings.json` monthly for needed changes.
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="CLI Usage" icon="terminal" href="/guides/cli-usage">
+    Learn about --no-sandbox flag
+  </Card>
+  
+  <Card title="Daemon Mode" icon="server" href="/guides/daemon-mode">
+    Sandbox applies to daemon-spawned sessions
+  </Card>
+</CardGroup>

@@ -1,0 +1,310 @@
+---
+title: "happy-cli Package"
+description: "CLI wrapper for AI coding agents with remote control capabilities"
+---
+
+## Overview
+
+The `happy-cli` package (published as `happy-coder`) is a command-line tool that wraps AI coding agents like Claude Code and Gemini CLI to enable remote control and session sharing. It allows you to control AI coding sessions from your mobile device or other remote clients.
+
+<Info>
+This is the main CLI package that users install globally with `npm install -g happy-coder`.
+</Info>
+
+## Package Information
+
+- **Package Name**: `happy-coder`
+- **Published As**: `happy-coder` (on npm)
+- **Version**: 0.14.0-0
+- **License**: MIT
+- **Repository**: [slopus/happy-cli](https://github.com/slopus/happy-cli)
+
+## Purpose & Scope
+
+Happy CLI is part of a three-component system:
+
+1. **happy-cli** (this package) - CLI wrapper for AI coding agents
+2. **happy-app** - React Native mobile client for remote control
+3. **happy-server** - Node.js backend server with real-time sync
+
+The CLI acts as a bridge between local AI coding sessions and remote control interfaces, enabling:
+
+- Remote control of Claude Code and Gemini CLI sessions
+- Real-time session sharing and monitoring
+- QR code-based authentication for mobile pairing
+- End-to-end encrypted communication
+- Background daemon service for always-on availability
+
+## Installation
+
+```bash
+npm install -g happy-coder
+```
+
+## Binary Executables
+
+The package provides two CLI binaries:
+
+- `happy` - Main CLI for starting agent sessions
+- `happy-mcp` - MCP (Model Context Protocol) bridge for Codex integration
+
+## Package Exports
+
+The package provides multiple entry points for different use cases:
+
+### Main Entry Point
+```typescript
+import { ... } from 'happy-coder'
+// or
+const happy = require('happy-coder')
+```
+
+### Library Functions
+```typescript
+import { ... } from 'happy-coder/lib'
+```
+
+### Codex MCP Bridge
+```typescript
+import { ... } from 'happy-coder/codex/happyMcpStdioBridge'
+```
+
+All exports support both ESM (`import`) and CommonJS (`require`) with full TypeScript types.
+
+## Key Dependencies
+
+### AI & Agent Protocols
+- `@agentclientprotocol/sdk` ^0.14.1 - Agent Client Protocol support
+- `@anthropic-ai/sandbox-runtime` ^0.0.37 - Anthropic sandbox environment
+- `@modelcontextprotocol/sdk` ^1.25.3 - Model Context Protocol integration
+
+### Communication & Networking
+- `socket.io-client` ^4.8.1 - Real-time WebSocket communication
+- `axios` ^1.13.2 - HTTP client for API requests
+- `fastify` ^5.6.2 - Fast HTTP server framework
+- `http-proxy` ^1.18.1 - HTTP proxy middleware
+
+### Cryptography & Security
+- `tweetnacl` ^1.0.3 - High-security cryptographic operations
+- `@stablelib/base64` ^2.0.1 - Base64 encoding/decoding
+- `@stablelib/hex` ^2.0.1 - Hexadecimal encoding/decoding
+
+### UI & Terminal
+- `ink` ^6.5.1 - React for CLI interfaces
+- `chalk` ^5.6.2 - Terminal string styling
+- `qrcode-terminal` ^0.12.0 - QR code generation for terminal
+- `inquirer` ^13.2.2 - Interactive command-line prompts
+
+### Shared Types
+- `@slopus/happy-wire` ^0.1.0 - Shared wire protocol types (see [happy-wire](/packages/happy-wire))
+
+### Validation & Utilities
+- `zod` 3.25.76 - Schema validation
+- `open` ^10.2.0 - Cross-platform file/URL opener
+- `cross-spawn` ^7.0.6 - Cross-platform process spawning
+- `tmp` ^0.2.5 - Temporary file and directory creation
+
+## Architecture
+
+### Module Structure
+
+```
+src/
+├── api/                    # Server communication & encryption
+│   ├── api.ts             # Main API client for session management
+│   ├── apiSession.ts      # WebSocket-based real-time session client
+│   ├── auth.ts            # Authentication flow with cryptographic signatures
+│   ├── encryption.ts      # End-to-end encryption utilities
+│   └── types.ts           # Zod schemas for type-safe API communication
+├── agent/                  # Multi-agent support (Claude, Gemini, ACP)
+│   ├── acp/               # Agent Client Protocol implementation
+│   ├── adapters/          # Message format adapters
+│   ├── core/              # Core agent abstractions
+│   ├── factories/         # Agent factory functions
+│   └── transport/         # Transport layer handlers
+├── claude/                 # Claude-specific integration
+│   ├── loop.ts            # Main control loop for interactive/remote modes
+│   ├── types.ts           # Claude message type definitions
+│   ├── claudeSdk.ts       # Direct SDK integration
+│   ├── interactive.ts     # PTY-based interactive sessions
+│   ├── watcher.ts         # File system watcher for session files
+│   └── mcp/               # Model Context Protocol server
+├── codex/                  # Codex-specific features
+├── gemini/                 # Gemini CLI integration
+├── ui/                     # User interface components
+│   ├── logger.ts          # Centralized logging system
+│   ├── qrcode.ts          # QR code generation for pairing
+│   └── start.ts           # Application startup orchestration
+├── utils/                  # Utility functions
+│   └── time.ts            # Exponential backoff utilities
+├── index.ts                # CLI entry point with argument parsing
+└── persistence.ts          # Local storage for settings and keys
+```
+
+### Key Components
+
+#### 1. API Module
+Handles all server communication with end-to-end encryption:
+- Challenge-response authentication using TweetNaCl
+- WebSocket connections for real-time updates
+- Optimistic concurrency control for state synchronization
+- RPC handler registration for remote procedure calls
+
+#### 2. Agent System
+Supports multiple AI coding agents:
+- **Claude Code**: Full integration with interactive and remote modes
+- **Gemini CLI**: Integration with Google's Gemini coding agent
+- **ACP (Agent Client Protocol)**: Generic support for any ACP-compatible agent
+- Message adapters for format translation between different agent protocols
+
+#### 3. Claude Integration
+Dual-mode operation for Claude Code:
+- **Interactive Mode**: PTY-based terminal sessions with file watching
+- **Remote Mode**: Direct SDK integration for mobile control
+- Session persistence and resumption
+- Real-time message streaming
+- MCP server for permission intercepting
+
+#### 4. UI Layer
+Clean terminal interface:
+- Ink-based React components for CLI UI
+- QR code display for mobile pairing
+- Structured logging to files (prevents interference with agent sessions)
+- Graceful mode switching between interactive and remote
+
+## Build Scripts
+
+### Development
+```bash
+yarn cli                    # Run CLI from source
+yarn dev                    # Run with tsx (development mode)
+yarn dev:local-server       # Run with local server configuration
+yarn dev:integration-test-env # Run in integration test environment
+```
+
+### Build & Testing
+```bash
+yarn typecheck              # TypeScript type checking (no emit)
+yarn build                  # Clean dist/ and build with pkgroll
+yarn test                   # Build and run Vitest tests
+yarn start                  # Build and run the compiled binary
+```
+
+### Publishing
+```bash
+yarn prepublishOnly         # Runs build + test before publishing
+yarn release                # Release with release-it
+```
+
+### Daemon Management (Development)
+```bash
+# Stable variant
+yarn stable                 # Run stable variant
+yarn stable:daemon:start    # Start stable daemon
+yarn stable:daemon:stop     # Stop stable daemon
+yarn stable:daemon:status   # Check stable daemon status
+
+# Development variant
+yarn dev:daemon:start       # Start dev daemon
+yarn dev:daemon:stop        # Stop dev daemon
+yarn dev:daemon:status      # Check dev daemon status
+```
+
+### Setup Scripts
+```bash
+yarn setup:dev              # Setup development environment
+yarn doctor                 # Run diagnostics
+yarn link:dev               # Link development version
+yarn unlink:dev             # Unlink development version
+```
+
+## Data Flow
+
+### Authentication Flow
+1. Generate or load secret key from `~/.happy/access.key`
+2. Create cryptographic signature challenge
+3. Display QR code with challenge data
+4. Mobile app scans and responds with signed challenge
+5. Server validates signature and issues authentication token
+
+### Session Creation Flow
+1. Create encrypted session with server
+2. Establish WebSocket connection for real-time updates
+3. Start local AI agent (Claude, Gemini, etc.)
+4. Bridge messages between agent and server
+
+### Message Flow
+
+**Interactive Mode**:
+```
+User Input → PTY → Claude CLI → File Watcher → Server → Mobile App
+```
+
+**Remote Mode**:
+```
+Mobile App → Server → Claude SDK → Server → Mobile App
+```
+
+### Permission Handling
+```
+Claude Requests Permission → MCP Server Intercepts → 
+Sends to Mobile → Mobile Responds → MCP Approves/Denies
+```
+
+## Security Features
+
+### End-to-End Encryption
+- All communications encrypted using TweetNaCl (NaCl cryptography)
+- Private keys stored in `~/.happy/access.key` with restricted file permissions
+- Public key cryptography for authentication
+
+### Authentication
+- Challenge-response authentication prevents replay attacks
+- Cryptographic signatures using Ed25519
+- Time-limited authentication tokens
+
+### Session Isolation
+- Unique session IDs for each agent session
+- Separate encryption keys per session
+- No session data shared between users
+
+## Development Guidelines
+
+### Code Style
+- **Strict typing**: No untyped code allowed
+- **Clean function signatures**: Explicit parameter and return types
+- **Minimal classes**: Prefer functional programming patterns
+- **Comprehensive JSDoc**: Each file includes header comments
+- **Import style**: Uses `@/` alias for src imports
+
+### Testing
+- Unit tests using Vitest
+- No mocking - tests make real API calls
+- Test files colocated with source files (`.test.ts`)
+- Descriptive test names and proper async handling
+
+### Logging
+- File-based logging to avoid interfering with Claude terminal UI
+- Logs stored in `~/.happy/logs/` (or `$HAPPY_HOME_DIR/logs/`)
+- Console output only for user-facing messages
+- Special handling for large JSON objects with truncation
+
+## Related Packages
+
+- [happy-app](/packages/happy-app) - Mobile/web application for remote control
+- [happy-server](/packages/happy-server) - Backend server with real-time sync
+- [happy-agent](/packages/happy-agent) - Lightweight agent control client
+- [happy-wire](/packages/happy-wire) - Shared wire protocol types
+
+## Environment Variables
+
+- `HAPPY_SERVER_URL` - Custom server URL (default: https://api.cluster-fluster.com)
+- `HAPPY_HOME_DIR` - Custom home directory for Happy data (default: ~/.happy)
+- `HAPPY_DISABLE_CAFFEINATE` - Disable macOS sleep prevention
+- `HAPPY_EXPERIMENTAL` - Enable experimental features
+
+## Requirements
+
+- Node.js >= 20.0.0
+- Claude CLI installed and authenticated (for Claude mode)
+- Gemini CLI installed (for Gemini mode)

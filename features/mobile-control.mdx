@@ -1,0 +1,260 @@
+---
+title: 'Mobile Control'
+description: 'Control your AI coding agents from anywhere with your phone'
+icon: 'mobile'
+---
+
+# Mobile Control
+
+Happy Coder lets you monitor and control your AI coding agents directly from your phone. Whether you're grabbing coffee or away from your desk, stay connected to your development workflow.
+
+## How It Works
+
+<Steps>
+  <Step title="Start the Daemon">
+    Run `happy daemon start` on your computer to enable background session management.
+    
+    The daemon runs persistently and manages all your coding sessions automatically.
+  </Step>
+  
+  <Step title="Connect from Mobile">
+    Open the Happy mobile app and authenticate. Your computer appears in the device list.
+    
+    The app uses end-to-end encryption to sync with your daemon.
+  </Step>
+  
+  <Step title="Control Sessions">
+    View active sessions, read agent messages, send commands, and approve tool requests.
+    
+    All interactions are synced in real-time via WebSocket.
+  </Step>
+</Steps>
+
+## Key Features
+
+### Real-Time Session Sync
+
+Every message, tool call, and file edit is streamed to your phone instantly:
+
+- **Live message feed** - See agent responses as they're generated
+- **Tool execution tracking** - Monitor bash commands, file edits, and API calls
+- **Session metadata** - View working directory, agent state, and system info
+
+<Info>
+All data is encrypted end-to-end before leaving your computer. The server only handles encrypted blobs.
+</Info>
+
+### Remote Session Management
+
+Start and control coding sessions from your phone:
+
+```bash
+# Daemon spawns sessions on your behalf
+# No need to be at your computer
+```
+
+The mobile app can:
+- Spawn new sessions in any directory
+- Stop running sessions
+- Switch active control between devices
+- Create tmux sessions for persistent terminals
+
+<Note>
+Sessions spawned by the daemon run detached, so they continue even if the daemon restarts.
+</Note>
+
+### Permission Approval
+
+Approve or deny agent actions directly from your phone:
+
+<AccordionGroup>
+  <Accordion title="Tool Permissions">
+    When your agent wants to run a bash command or edit a file, the request appears on your phone. You can:
+    - Approve once
+    - Approve for the entire session
+    - Deny and provide instructions
+    - Set permission modes (YOLO, safe-YOLO, read-only)
+  </Accordion>
+  
+  <Accordion title="Directory Creation">
+    If a session needs to create a new directory, you'll get a notification asking for approval. Review the path and decide whether to proceed.
+  </Accordion>
+</AccordionGroup>
+
+## Technical Architecture
+
+### Daemon-Based Architecture
+
+The daemon acts as a local control server:
+
+```mermaid
+graph LR
+    A[Mobile App] --> B[Backend Server]
+    B --> C[Daemon on Computer]
+    C --> D[Coding Sessions]
+    D --> C
+    C --> B
+    B --> A
+```
+
+**Components:**
+
+1. **Local Daemon** - Persistent background process managing sessions
+2. **HTTP Control Server** - Local API for session lifecycle (127.0.0.1 only)
+3. **WebSocket Connection** - Real-time bidirectional sync with backend
+4. **RPC System** - Remote procedure calls from mobile app to daemon
+
+<Info>
+The daemon auto-updates when you upgrade the CLI. It detects version mismatches and restarts with the new version.
+</Info>
+
+### Session Discovery
+
+The daemon tracks all sessions on your machine:
+
+- **Daemon-spawned sessions** - Sessions started remotely from mobile
+- **Terminal-spawned sessions** - Sessions you start with `happy` command
+- **PID tracking** - Maps process IDs to session metadata
+- **Webhook registration** - Sessions report to daemon on startup
+
+<Warning>
+If you kill the daemon, existing sessions continue running but won't be visible in the mobile app until the daemon restarts and rediscovers them.
+</Warning>
+
+## Mobile App Features
+
+### Session List View
+
+See all active sessions across your machines:
+
+- Machine name and platform
+- Working directory
+- Session start time
+- Current agent state (idle, thinking, waiting for permission)
+- Last message preview
+
+### Message Thread
+
+Full conversation history with your agent:
+
+- User messages
+- Agent responses
+- Tool calls and results
+- File edits with diffs
+- Terminal output
+- Thinking/reasoning blocks
+
+### Control Actions
+
+<CardGroup cols={2}>
+  <Card title="Send Messages" icon="message">
+    Type messages to your agent directly from your phone.
+  </Card>
+  <Card title="Stop Sessions" icon="stop">
+    Terminate sessions remotely with a single tap.
+  </Card>
+  <Card title="Spawn Sessions" icon="plus">
+    Start new coding sessions in any directory.
+  </Card>
+  <Card title="View Files" icon="file">
+    Browse file edits and diffs in the message thread.
+  </Card>
+</CardGroup>
+
+## Use Cases
+
+### Monitor Long-Running Tasks
+
+Start a complex build or test suite, then check progress from your phone:
+
+```bash
+# Start the agent
+happy
+
+# Give it a task
+> Run the full test suite and fix any failures
+
+# Leave your desk - check progress on mobile
+```
+
+### Quick Status Checks
+
+Glance at your phone to see:
+- Is the agent still working?
+- Did it hit an error?
+- Does it need permission approval?
+
+### Remote Approvals
+
+Your agent asks to run `rm -rf dist/` - approve or deny from anywhere:
+
+- Review the exact command
+- See the context (why is it needed?)
+- Approve or provide alternative instructions
+
+### Multi-Machine Management
+
+Manage sessions across multiple development machines:
+
+- Home desktop
+- Work laptop  
+- Cloud VM
+- Remote dev server
+
+All controlled from one mobile app.
+
+## Getting Started
+
+<Steps>
+  <Step title="Install the CLI">
+    ```bash
+    npm install -g happy-coder
+    ```
+  </Step>
+  
+  <Step title="Start the Daemon">
+    ```bash
+    happy daemon start
+    ```
+    
+    The daemon runs in the background and auto-starts on system boot (optional).
+  </Step>
+  
+  <Step title="Download the Mobile App">
+    - [iOS App Store](https://apps.apple.com/us/app/happy-claude-code-client/id6748571505)
+    - [Android Play Store](https://play.google.com/store/apps/details?id=com.ex3ndr.happy)
+  </Step>
+  
+  <Step title="Authenticate">
+    Scan the QR code shown by `happy auth` to link your phone.
+  </Step>
+  
+  <Step title="Start a Session">
+    ```bash
+    happy
+    ```
+    
+    The session appears in your mobile app immediately.
+  </Step>
+</Steps>
+
+<Info>
+You can also use the [web app](https://app.happy.engineering) for desktop control.
+</Info>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Push Notifications" icon="bell" href="/features/push-notifications">
+    Get alerts when your agent needs attention
+  </Card>
+  <Card title="Device Switching" icon="repeat" href="/features/device-switching">
+    Seamlessly switch control between devices
+  </Card>
+  <Card title="Encryption" icon="lock" href="/features/encryption">
+    Learn how your data stays secure
+  </Card>
+  <Card title="Daemon Reference" icon="server" href="/essentials/daemon">
+    Deep dive into daemon configuration
+  </Card>
+</CardGroup>
