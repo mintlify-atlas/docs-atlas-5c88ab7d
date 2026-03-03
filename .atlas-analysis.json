@@ -1,0 +1,150 @@
+{
+  "projectType": "saas",
+  "projectName": "Happy Coder",
+  "projectDescription": "Mobile and web client for controlling AI coding agents (Claude Code and Codex) remotely with end-to-end encryption",
+  "theme": "palm",
+  "primaryColor": "#6366f1",
+  "lightColor": "#818cf8",
+  "darkColor": "#4f46e5",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/mobile-control",
+              "features/push-notifications",
+              "features/device-switching",
+              "features/encryption"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/cli-usage",
+              "guides/daemon-mode",
+              "guides/mobile-app",
+              "guides/authentication",
+              "guides/gemini-setup",
+              "guides/sandbox-configuration"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "architecture/overview",
+              "architecture/cli",
+              "architecture/backend",
+              "architecture/encryption",
+              "architecture/protocol"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "REST API",
+            "pages": [
+              "api/authentication",
+              "api/sessions",
+              "api/machines",
+              "api/artifacts",
+              "api/key-value-store"
+            ]
+          },
+          {
+            "group": "WebSocket Events",
+            "pages": [
+              "api/websocket/overview",
+              "api/websocket/session-events",
+              "api/websocket/machine-events"
+            ]
+          },
+          {
+            "group": "CLI Commands",
+            "pages": [
+              "cli/main-commands",
+              "cli/auth-commands",
+              "cli/connect-commands",
+              "cli/daemon-commands",
+              "cli/utility-commands"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Development",
+        "groups": [
+          {
+            "group": "Contributing",
+            "pages": [
+              "development/setup",
+              "development/monorepo-structure",
+              "development/packages",
+              "development/contributing"
+            ]
+          },
+          {
+            "group": "Packages",
+            "pages": [
+              "packages/happy-cli",
+              "packages/happy-app",
+              "packages/happy-server",
+              "packages/happy-agent",
+              "packages/happy-wire"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Mobile access to Claude Code and Codex",
+    "Push notifications for agent events and errors",
+    "Instant device switching between phone and desktop",
+    "End-to-end encryption for code and sessions",
+    "Background daemon for persistent sessions",
+    "Real-time WebSocket synchronization",
+    "Support for Claude, Codex, and Gemini agents",
+    "QR code authentication flow",
+    "Open source with MIT license"
+  ],
+  "publicApiSurface": [
+    "happy (CLI command - default Claude mode)",
+    "happy codex (Codex mode)",
+    "happy gemini (Gemini mode)",
+    "happy acp (Generic ACP agent)",
+    "happy auth (Authentication management)",
+    "happy connect (Vendor API key management)",
+    "happy daemon (Background service control)",
+    "happy sandbox (Sandbox configuration)",
+    "happy doctor (Diagnostics)",
+    "happy notify (Push notifications)",
+    "POST /v1/auth/request",
+    "POST /v1/auth/response",
+    "POST /v1/sessions",
+    "GET /v1/sessions",
+    "POST /v1/machines",
+    "GET /v1/machines",
+    "POST /v1/artifacts",
+    "GET /v1/artifacts/:id",
+    "POST /v1/kv",
+    "GET /v1/kv/:key",
+    "WebSocket: session-scoped events",
+    "WebSocket: machine-scoped events",
+    "Mobile app (iOS/Android/Web)",
+    "Desktop app (macOS via Tauri)"
+  ]
+}
